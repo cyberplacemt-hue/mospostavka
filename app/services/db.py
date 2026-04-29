@@ -102,10 +102,10 @@ def save_tender(notice: dict, **kwargs) -> int:
         discount_pct = float(notice.get("discount_pct", 5) or 5)
         regime = notice.get("regime", "income") or "income"
         if row:
+            existing = dict(conn.execute("SELECT * FROM tenders WHERE id=?", (row["id"],)).fetchone())
             conn.execute(
                 """UPDATE tenders SET title=?, customer_name=?, customer_inn=?,
-                   nmck=?, deadline=?, bid_price=?, cost=?, logistics=?,
-                   other_expenses=?, discount_pct=?, regime=?,
+                   nmck=?, deadline=?,
                    updated_at=datetime('now') WHERE id=?""",
                 (
                     notice.get("title", ""),
@@ -113,7 +113,6 @@ def save_tender(notice: dict, **kwargs) -> int:
                     notice.get("customer_inn", ""),
                     notice.get("nmck", 0),
                     notice.get("deadline_date", ""),
-                    bid_price, cost, logistics, other_expenses, discount_pct, regime,
                     row["id"],
                 ),
             )
@@ -123,7 +122,7 @@ def save_tender(notice: dict, **kwargs) -> int:
             """INSERT INTO tenders (reg_number, title, customer_name, customer_inn,
                nmck, deadline, bid_price, cost, logistics, other_expenses,
                discount_pct, regime, status)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 reg_number,
                 notice.get("title", ""),
@@ -149,6 +148,19 @@ def list_tenders() -> list[dict]:
             STATUS_ORDER,
         ).fetchall()
         return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def count_by_status() -> dict[str, int]:
+    conn = _conn()
+    try:
+        rows = conn.execute(
+            "SELECT status, COUNT(*) as c FROM tenders GROUP BY status"
+        ).fetchall()
+        result = {s: 0 for s in STATUS_ORDER}
+        result.update({r["status"]: r["c"] for r in rows})
+        return result
     finally:
         conn.close()
 

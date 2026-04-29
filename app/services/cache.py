@@ -5,9 +5,9 @@ import time
 from threading import Lock
 from typing import Any
 
-_cache: dict[str, tuple[float, Any]] = {}
+_cache: dict[str, tuple[float, Any, float]] = {}
 _lock = Lock()
-_ttl = 300.0
+_MAX_ENTRIES = 500
 
 
 def get(key: str) -> Any | None:
@@ -15,20 +15,30 @@ def get(key: str) -> Any | None:
         entry = _cache.get(key)
         if entry is None:
             return None
-        ts, value = entry
-        if time.monotonic() - ts > _ttl:
+        ts, value, ttl = entry
+        if time.monotonic() - ts > ttl:
             del _cache[key]
             return None
         return value
 
 
 def set(key: str, value: Any, ttl: float = 300.0) -> None:
-    global _ttl
-    _ttl = ttl
     with _lock:
-        _cache[key] = (time.monotonic(), value)
+        if len(_cache) >= _MAX_ENTRIES:
+            _evict_locked()
+        _cache[key] = (time.monotonic(), value, ttl)
 
 
 def clear() -> None:
     with _lock:
         _cache.clear()
+
+
+def _evict_locked() -> None:
+    now = time.monotonic()
+    expired = [k for k, (ts, _, ttl) in _cache.items() if now - ts > ttl]
+    for k in expired:
+        del _cache[k]
+    if len(_cache) >= _MAX_ENTRIES:
+        oldest = min(_cache, key=lambda k: _cache[k][0])
+        del _cache[oldest]

@@ -40,8 +40,22 @@ class TenderEconomics:
         return self.cost + self.logistics + self.other_expenses
 
     def tax(self) -> Decimal:
-        if self.regime == "income":
+        if self.regime in ("ausn_income", "income"):
             return _money(self.revenue * Decimal("0.08"))
+        if self.regime == "ausn_dr":
+            base = max(self.revenue - self.total_expenses, Decimal("0"))
+            return _money(max(base * Decimal("0.20"), self.revenue * Decimal("0.03")))
+        if self.regime == "usn_income":
+            return _money(self.revenue * Decimal("0.06"))
+        if self.regime == "usn_dr":
+            base = max(self.revenue - self.total_expenses, Decimal("0"))
+            return _money(max(base * Decimal("0.15"), self.revenue * Decimal("0.01")))
+        if self.regime == "osno":
+            base = max(self.revenue - self.total_expenses, Decimal("0"))
+            from app.services.tax_calculator import _ndfl
+            return _money(_ndfl(base))
+        if self.regime == "psn":
+            return _money(self.revenue * Decimal("0.06"))
         base = max(self.revenue - self.total_expenses, Decimal("0"))
         normal = base * Decimal("0.20")
         minimum = self.revenue * Decimal("0.03")

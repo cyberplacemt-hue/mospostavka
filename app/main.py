@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from app.routers import auto, calculator, contractor, pipeline, search, tz_analyzer
 
 BASE_DIR = Path(__file__).resolve().parent
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.3.0"
 
 logging.basicConfig(
     level=logging.INFO,
@@ -71,6 +71,12 @@ async def index(request: Request):
 
 @app.post("/api/save-keys", response_class=JSONResponse)
 async def save_keys(request: Request):
+    origin = request.headers.get("origin", "")
+    host = request.headers.get("host", "")
+    if origin and host:
+        expected = f"http://{host}" if "localhost" in host or "127.0.0.1" in host else f"https://{host}"
+        if not origin.startswith(expected):
+            return JSONResponse({"ok": False, "error": "Недопустимый origin"}, status_code=403)
     try:
         body = await request.json()
     except Exception:
@@ -79,6 +85,10 @@ async def save_keys(request: Request):
     auth_key = (body.get("auth_key") or "").strip()
     cid = (body.get("client_id") or "").strip()
     csec = (body.get("client_secret") or "").strip()
+
+    for val, name in [(auth_key, "auth_key"), (cid, "client_id"), (csec, "client_secret")]:
+        if any(c in val for c in ("\n", "\r", "\0")):
+            return JSONResponse({"ok": False, "error": f"Недопустимый символ в {name}"}, status_code=400)
 
     env_path = Path(__file__).resolve().parent.parent / ".env"
 

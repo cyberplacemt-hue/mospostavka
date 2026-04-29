@@ -141,7 +141,7 @@ async def _get_access_token() -> str:
         body = {"scope": "GIGACHAT_API_PERS"}
 
         try:
-            async with httpx.AsyncClient(timeout=15.0, verify=False) as client:
+            async with httpx.AsyncClient(timeout=15.0) as client:
                 resp = await client.post(AUTH_URL, data=body, headers=headers)
             if resp.status_code != 200:
                 log.warning("GigaChat auth %s", resp.status_code)
@@ -179,7 +179,7 @@ async def analyze_tz(text: str, *, model: str = DEFAULT_MODEL) -> dict[str, Any]
     last_exc: Exception | None = None
     for attempt in range(3):
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT, verify=False) as client:
+            async with httpx.AsyncClient(timeout=TIMEOUT) as client:
                 resp = await client.post(API_URL, json=body, headers=headers)
         except (httpx.ReadError, httpx.ConnectError, httpx.ReadTimeout) as exc:
             log.warning("GigaChat: retryable error (попытка %d/3) — %s", attempt + 1, exc)

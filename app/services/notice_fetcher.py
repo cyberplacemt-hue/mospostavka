@@ -9,13 +9,13 @@ import html as html_module
 import logging
 import os
 import re
-from typing import Any
 from urllib.parse import urljoin
 
 import httpx
 from bs4 import BeautifulSoup, Tag
 
 from app.services import cache
+from app.services.text_utils import _clean, _parse_money
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -35,22 +35,6 @@ class NoticeFetchError(RuntimeError):
 
 def _is_valid_reg_number(value: str) -> bool:
     return bool(re.fullmatch(r"\d{9,25}", value.strip()))
-
-
-def _parse_money(raw: str) -> float:
-    if not raw:
-        return 0.0
-    cleaned = re.sub(r"[^\d,.]", "", raw.replace("\u00a0", "").replace(" ", ""))
-    if not cleaned:
-        return 0.0
-    cleaned = cleaned.replace(",", ".")
-    if cleaned.count(".") > 1:
-        head, _, tail = cleaned.rpartition(".")
-        cleaned = head.replace(".", "") + "." + tail
-    try:
-        return float(cleaned)
-    except ValueError:
-        return 0.0
 
 
 async def _from_clearspending(reg_number: str) -> dict | None:
@@ -169,15 +153,6 @@ async def _from_zakupki_html(reg_number: str) -> dict | None:
                 result = await coro
                 if result:
                     return _parse_zakupki_html(result[1], reg_number, result[0], result[2])
-
-    return None
-
-
-def _clean(text: str) -> str:
-    no_tags = re.sub(r"<[^>]+>", " ", text)
-    decoded = html_module.unescape(no_tags)
-    decoded = decoded.replace("\u00a0", " ").replace("\u2009", " ")
-    return re.sub(r"\s+", " ", decoded).strip()
 
 
 def _next_text(el: Tag) -> str:

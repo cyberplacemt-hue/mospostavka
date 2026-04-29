@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from pathlib import Path
-from typing import Any
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -55,12 +53,8 @@ _STATUS_COLORS = {
 
 @router.get("/", response_class=HTMLResponse)
 async def page(request: Request):
-    await asyncio.to_thread(db.init_db)
     tenders = await asyncio.to_thread(db.list_tenders)
-    counts = {
-        s: await asyncio.to_thread(db.count_tenders, status=s)
-        for s in db.STATUS_ORDER
-    }
+    counts = await asyncio.to_thread(db.count_by_status)
     return templates.TemplateResponse(
         "pipeline.html",
         {
@@ -130,7 +124,13 @@ async def ai_analyze(
         raise HTTPException(404, "Извещение не найдено")
     await asyncio.to_thread(db.update_tender_status, tender["id"], "Анализ")
     try:
-        text = str(tender.get("title", "")) or str(tender)
+        text = str(tender.get("title", ""))
+        if tender.get("customer_name"):
+            text += f"\nЗаказчик: {tender['customer_name']}"
+        if tender.get("nmck"):
+            text += f"\nНМЦК: {tender['nmck']}"
+        if tender.get("notes"):
+            text += f"\n{tender['notes']}"
         ai_result = await groq_ai.analyze_tz(text)
         await asyncio.to_thread(
             db.update_tender_economics, tender["id"], notes=ai_result
@@ -183,10 +183,7 @@ async def calc_notice(
 
 async def _render_dropdown(request: Request) -> HTMLResponse:
     tenders = await asyncio.to_thread(db.list_tenders)
-    counts = {
-        s: await asyncio.to_thread(db.count_tenders, status=s)
-        for s in db.STATUS_ORDER
-    }
+    counts = await asyncio.to_thread(db.count_by_status)
     return templates.TemplateResponse(
         "pipeline_dropdown.html",
         {

@@ -9,8 +9,8 @@
 # ============================================================================
 set -euo pipefail
 
-APP_NAME="tender-cockpit"
-APP_USER="tender"
+APP_NAME="mospostavka"
+APP_USER="mospostavka"
 APP_DIR="/opt/${APP_NAME}"
 SERVICE_FILE="/etc/systemd/system/${APP_NAME}.service"
 NGINX_CONF="/etc/nginx/sites-available/${APP_NAME}"
@@ -31,7 +31,7 @@ die()  { echo -e "${C_ERR}✖ $*${C_END}"; exit 1; }
 # ───────── 1. Опросник ──────────────────────────────────────────────────────
 echo ""
 echo "============================================================"
-echo "    Установка Tender Cockpit на ваш VPS"
+echo "    Установка МосПоставка-помогатор на ваш VPS"
 echo "============================================================"
 echo ""
 
@@ -55,7 +55,9 @@ while true; do
   break
 done
 
-read -rp "GROQ_API_KEY (бесплатно на https://console.groq.com/keys, можно оставить пустым): " GROQ_KEY
+read -rp "GigaChat AUTH_KEY (Base64, получить в кабинете Сбер, можно оставить пустым): " GIGA_KEY
+read -rp "GigaChat Client ID (альтернатива AUTH_KEY, можно оставить пустым): " GIGA_CID
+read -rp "GigaChat Client Secret (альтернатива AUTH_KEY, можно оставить пустым): " GIGA_CSEC
 read -rp "CLEARSPENDING_KEY (https://clearspending.ru/cabinet, можно оставить пустым): " CS_KEY
 
 echo ""
@@ -107,7 +109,9 @@ ok "Python-окружение готово"
 
 # ───────── 5. .env файл ─────────────────────────────────────────────────────
 cat > "${APP_DIR}/.env" <<EOF
-GROQ_API_KEY=${GROQ_KEY}
+GIGACHAT_AUTH_KEY=${GIGA_KEY}
+GIGACHAT_CLIENT_ID=${GIGA_CID}
+GIGACHAT_CLIENT_SECRET=${GIGA_CSEC}
 CLEARSPENDING_KEY=${CS_KEY}
 PORT=8080
 EOF
@@ -193,7 +197,7 @@ server {
     client_max_body_size 25M;
 
     location / {
-        auth_basic "Tender Cockpit";
+        auth_basic "MosPostavka";
         auth_basic_user_file /etc/nginx/.${APP_NAME}.htpasswd;
 
         proxy_pass http://127.0.0.1:8080;
@@ -219,7 +223,7 @@ server {
     client_max_body_size 25M;
 
     location / {
-        auth_basic "Tender Cockpit";
+        auth_basic "MosPostavka";
         auth_basic_user_file /etc/nginx/.${APP_NAME}.htpasswd;
 
         proxy_pass http://127.0.0.1:8080;
@@ -265,14 +269,14 @@ fi
 
 # ───────── 12. Готово ───────────────────────────────────────────────────────
 if [[ "${HTTPS_MODE}" == "letsencrypt" ]]; then
-  FINAL_URL="https://${DOMAIN}/auto/"
+  FINAL_URL="https://${DOMAIN}/"
 else
-  FINAL_URL="https://${IP_ADDR}/auto/"
+  FINAL_URL="https://${IP_ADDR}/"
 fi
 
 echo ""
 echo "============================================================"
-echo -e "${C_OK}    Tender Cockpit готов к работе${C_END}"
+echo -e "${C_OK}    МосПоставка-помогатор готов к работе${C_END}"
 echo "============================================================"
 echo ""
 echo "   Откройте в браузере:  ${FINAL_URL}"

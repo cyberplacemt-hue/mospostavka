@@ -3,6 +3,16 @@
 function goAuto(reg) {
   window.location.href = '/auto/?reg_number=' + encodeURIComponent(reg);
 }
+function addPipeline(reg) {
+  fetch('/pipeline/add', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: 'reg_number=' + encodeURIComponent(reg)
+  }).then(() => {
+    var btn = document.getElementById('pl-btn-' + reg);
+    if (btn) { btn.textContent = 'Добавлено'; btn.disabled = true; }
+  });
+}
 </script>
 <p class="text-sm mb-3" style="color: var(--text-secondary);">
   Найдено <b>{{ result.total }}</b> закупок по запросу «{{ result.query }}»
@@ -40,9 +50,12 @@ function goAuto(reg) {
         {% endif %}
       </div>
     </div>
-    <div class="mt-2">
-      <button onclick="goAuto('{{ item.reg_number }}')"
+    <div class="mt-2 flex gap-2">
+      <button data-reg="{{ item.reg_number }}" onclick="goAuto(this.dataset.reg)"
               class="btn text-sm">Разобрать</button>
+      <button id="pl-btn-{{ item.reg_number }}" data-reg="{{ item.reg_number }}"
+              onclick="addPipeline(this.dataset.reg)"
+              class="btn-sm text-sm">В пайплайн</button>
     </div>
   </div>
   {% endfor %}

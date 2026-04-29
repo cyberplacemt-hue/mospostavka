@@ -51,9 +51,15 @@ def _m(value) -> Decimal:
     except Exception:
         return Decimal("0")
 
-
-def _is_allowed_url(url: str) -> bool:
-    return url.startswith("https://zakupki.gov.ru") or url.startswith("https://lk.zakupki.gov.ru")
+def _is_allowed_url(url: str) -> bool:
+    from urllib.parse import urlparse
+    try:
+        parsed = urlparse(url)
+        return parsed.scheme == "https" and parsed.hostname in (
+            "zakupki.gov.ru", "lk.zakupki.gov.ru"
+        )
+    except Exception:
+        return False
 
 
 @router.get("/", response_class=HTMLResponse)
