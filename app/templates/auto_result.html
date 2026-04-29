@@ -1,0 +1,200 @@
+{% if error %}
+<div class="card border-red-300 bg-red-50">
+  <h3 class="font-bold text-red-800 mb-1">Ошибка</h3>
+  <p class="text-sm text-red-700">{{ error }}</p>
+  <p class="text-xs text-slate-600 mt-2">
+    Подсказки: проверьте номер; портал ЕИС иногда блокирует зарубежные IP — если хостинг вне РФ,
+    используйте clearspending-ключ или поднимите прокси.
+  </p>
+</div>
+{% endif %}
+
+{% if notice %}
+<div class="space-y-5">
+  <div class="card">
+    <div class="flex items-start justify-between gap-4 flex-wrap">
+      <div class="flex-1 min-w-0">
+        <div class="text-xs text-slate-500 uppercase mb-1">{{ notice.law }} · извещение № {{ notice.reg_number }}</div>
+        <h2 class="font-bold text-xl mb-2">{{ notice.title }}</h2>
+        <p class="text-sm text-slate-600">
+          <b>Заказчик:</b> {{ notice.customer_name }}
+        </p>
+        {% if notice.customer_inn %}
+        <div class="mt-2 flex items-center flex-wrap gap-2 text-sm">
+          <span class="text-slate-500">ИНН заказчика:</span>
+          <code class="bg-slate-100 dark:bg-slate-700 px-2 py-0.5 rounded font-mono">{{ notice.customer_inn }}</code>
+          <a href="/contractor/?inn={{ notice.customer_inn }}&role=customer"
+             class="btn-secondary text-xs py-1 px-2">
+            Анализ закупок этого ИНН →
+          </a>
+        </div>
+        {% endif %}
+      </div>
+      <a href="{{ notice.raw_url }}" target="_blank" class="btn-secondary text-sm">Открыть карточку ↗</a>
+    </div>
+
+    <div class="grid md:grid-cols-4 gap-3 mt-4">
+      <div>
+        <div class="text-xs uppercase text-slate-500">НМЦК</div>
+        <div class="text-lg font-bold">
+          {% if notice.nmck %}{{ "{:,.2f}".format(notice.nmck).replace(',', ' ') }} ₽{% else %}—{% endif %}
+        </div>
+      </div>
+      <div>
+        <div class="text-xs uppercase text-slate-500">Площадка</div>
+        <div class="text-sm font-semibold">{{ notice.etp_name or "—" }}</div>
+      </div>
+      <div>
+        <div class="text-xs uppercase text-slate-500">Размещено</div>
+        <div class="text-sm font-semibold">{{ notice.publish_date or "—" }}</div>
+      </div>
+      <div>
+        <div class="text-xs uppercase text-slate-500">Окончание подачи</div>
+        <div class="text-sm font-semibold text-amber-700">{{ notice.deadline_date or "—" }}</div>
+      </div>
+    </div>
+
+    {% if notice.okpd2 %}
+    <div class="mt-3 text-sm">
+      <span class="text-slate-500 mr-2">ОКПД2:</span>
+      {% for code in notice.okpd2 %}
+      <code class="bg-slate-100 px-1.5 rounded mr-1">{{ code }}</code>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if notice.bid_security_raw or notice.contract_security_raw %}
+    <div class="mt-3 grid md:grid-cols-2 gap-3 text-sm">
+      {% if notice.bid_security_raw %}
+      <div><b>Обеспечение заявки:</b> {{ notice.bid_security_raw }}</div>
+      {% endif %}
+      {% if notice.contract_security_raw %}
+      <div><b>Обеспечение контракта:</b> {{ notice.contract_security_raw }}</div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="mt-3 text-xs text-slate-500">Источник: {{ notice.source }}</div>
+  </div>
+
+  {% if notice.attachments %}
+  <div class="card">
+    <div class="flex items-center justify-between mb-2 gap-3 flex-wrap">
+      <h3 class="font-bold text-lg">📎 Документация ({{ notice.attachments|length }})</h3>
+      <a class="btn-secondary text-sm"
+         href="/auto/download-all?reg_number={{ notice.reg_number }}"
+         title="Скачать все файлы одним архивом">⬇️ Скачать все (.zip)</a>
+    </div>
+    <ul class="space-y-1 text-sm">
+      {% for a in notice.attachments %}
+      <li class="flex items-start gap-2">
+        <span>📄</span>
+        <a class="text-teal-700 dark:text-teal-400 hover:underline break-all"
+           href="{{ a.url }}" target="_blank" rel="noopener">{{ a.name }}</a>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {% if economics %}
+  {% set profit = economics.profit() %}
+  {% set tax = economics.tax() %}
+  <div class="card">
+    <h3 class="font-bold text-lg mb-3">📊 Экономика при снижении на {{ discount_pct }}%</h3>
+    <div class="grid md:grid-cols-4 gap-3">
+      <div>
+        <div class="text-xs uppercase text-slate-500">Ваша цена</div>
+        <div class="text-lg font-bold">{{ "{:,.2f}".format(economics.revenue).replace(',', ' ') }} ₽</div>
+      </div>
+      <div>
+        <div class="text-xs uppercase text-slate-500">Налог АУСН</div>
+        <div class="text-lg font-bold text-amber-700">{{ "{:,.2f}".format(tax).replace(',', ' ') }} ₽</div>
+      </div>
+      <div>
+        <div class="text-xs uppercase text-slate-500">Прибыль</div>
+        <div class="text-lg font-bold {% if profit < 0 %}text-red-700{% else %}text-emerald-700{% endif %}">
+          {{ "{:,.2f}".format(profit).replace(',', ' ') }} ₽
+        </div>
+      </div>
+      <div>
+        <div class="text-xs uppercase text-slate-500">Безубыток</div>
+        <div class="text-lg font-bold">{{ "{:,.2f}".format(break_even).replace(',', ' ') }} ₽</div>
+      </div>
+    </div>
+
+    {% if strategy %}
+    <details class="mt-4">
+      <summary class="cursor-pointer text-sm font-semibold text-teal-700">
+        Стратегия аукциона ({{ strategy|length }} шагов)
+      </summary>
+      <div class="mt-3 max-h-72 overflow-y-auto">
+        <table class="text-sm w-full">
+          <thead class="text-slate-500 text-xs uppercase sticky top-0 bg-white">
+            <tr><th class="text-left py-1">Шаг</th><th class="text-right">Цена, ₽</th><th class="text-right">% от НМЦК</th></tr>
+          </thead>
+          <tbody>
+            {% for row in strategy %}
+            <tr class="border-t border-slate-100 {% if row.is_break_even %}bg-amber-50 font-bold{% endif %}">
+              <td class="py-1">{{ loop.index }} {% if row.is_break_even %}⚠️{% endif %}</td>
+              <td class="text-right">{{ "{:,.2f}".format(row.price).replace(',', ' ') }}</td>
+              <td class="text-right">{{ row.discount_pct }}%</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if ai_result %}
+  <div class="card">
+    <h3 class="font-bold text-lg mb-3">🧠 AI-разбор</h3>
+    {% if ai_result.get('_fallback') %}
+    <div class="text-xs text-amber-700 mb-2">⚠️ Эвристический режим (нет GROQ_API_KEY).</div>
+    {% endif %}
+    {% if ai_result.summary %}
+    <p class="text-slate-700 mb-3">{{ ai_result.summary }}</p>
+    {% endif %}
+
+    {% if ai_result.risks %}
+    <h4 class="font-semibold mt-3 mb-2">⚠️ Риски и ловушки</h4>
+    <div class="space-y-2">
+      {% for risk in ai_result.risks %}
+      <div class="border-l-4 pl-3 py-1
+        {% if risk.level == 'high' %}border-red-500
+        {% elif risk.level == 'medium' %}border-amber-500
+        {% else %}border-emerald-500{% endif %}">
+        <div class="flex items-center gap-2">
+          <span class="text-xs px-2 py-0.5 rounded-full font-bold uppercase
+            {% if risk.level == 'high' %}badge-high
+            {% elif risk.level == 'medium' %}badge-medium
+            {% else %}badge-low{% endif %}">{{ risk.level }}</span>
+          <b>{{ risk.title }}</b>
+        </div>
+        <p class="text-sm text-slate-700 mt-1">{{ risk.description }}</p>
+        {% if risk.recommendation %}
+        <p class="text-sm text-teal-700 mt-1">→ {{ risk.recommendation }}</p>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if ai_result.documents_needed %}
+    <h4 class="font-semibold mt-4 mb-2">📁 Документы для заявки</h4>
+    <ul class="space-y-1 text-sm">
+      {% for doc in ai_result.documents_needed %}<li>☐ {{ doc }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if ai_result.draft_offer %}
+    <h4 class="font-semibold mt-4 mb-2">✍️ Черновик коммерческого предложения</h4>
+    <p class="text-slate-700 whitespace-pre-line text-sm">{{ ai_result.draft_offer }}</p>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endif %}

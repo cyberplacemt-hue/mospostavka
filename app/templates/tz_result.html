@@ -1,0 +1,117 @@
+{% if error %}
+<div class="card border-red-300 bg-red-50">
+  <h3 class="font-bold text-red-800 mb-1">Ошибка</h3>
+  <p class="text-sm text-red-700">{{ error }}</p>
+</div>
+{% endif %}
+
+{% if result %}
+<div class="space-y-5">
+  {% if result.get('_fallback') %}
+  <div class="card border-amber-300 bg-amber-50 text-sm">
+    <b>Внимание:</b> AI-ключ не настроен — показан только эвристический разбор.
+    Получите бесплатный ключ на <a class="underline" href="https://console.groq.com/keys" target="_blank">console.groq.com/keys</a>
+    и пропишите переменную <code>GROQ_API_KEY</code>.
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h3 class="font-bold text-lg mb-2">📋 Резюме</h3>
+    <p class="text-slate-700">{{ result.summary }}</p>
+    {% if result.object %}
+    <p class="text-sm text-slate-500 mt-2"><b>Объект закупки:</b> {{ result.object }}</p>
+    {% endif %}
+  </div>
+
+  {% if result.risks %}
+  <div class="card">
+    <h3 class="font-bold text-lg mb-3">⚠️ Риски и ловушки</h3>
+    <div class="space-y-3">
+      {% for risk in result.risks %}
+      <div class="border-l-4 pl-3 py-1
+        {% if risk.level == 'high' %}border-red-500
+        {% elif risk.level == 'medium' %}border-amber-500
+        {% else %}border-emerald-500{% endif %}">
+        <div class="flex items-center gap-2">
+          <span class="text-xs px-2 py-0.5 rounded-full font-bold uppercase
+            {% if risk.level == 'high' %}badge-high
+            {% elif risk.level == 'medium' %}badge-medium
+            {% else %}badge-low{% endif %}">{{ risk.level }}</span>
+          <b>{{ risk.title }}</b>
+        </div>
+        <p class="text-sm text-slate-700 mt-1">{{ risk.description }}</p>
+        {% if risk.recommendation %}
+        <p class="text-sm text-teal-700 mt-1">→ {{ risk.recommendation }}</p>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if result.key_requirements %}
+  <div class="card">
+    <h3 class="font-bold text-lg mb-2">📌 Ключевые требования</h3>
+    <ul class="list-disc pl-5 space-y-1 text-sm text-slate-700">
+      {% for req in result.key_requirements %}<li>{{ req }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {% if result.documents_needed %}
+  <div class="card">
+    <h3 class="font-bold text-lg mb-2">📁 Документы для заявки</h3>
+    <ul class="space-y-1 text-sm text-slate-700">
+      {% for doc in result.documents_needed %}
+      <li>☐ {{ doc }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {% if result.deadlines %}
+  <div class="card">
+    <h3 class="font-bold text-lg mb-2">🗓️ Сроки</h3>
+    <table class="text-sm w-full">
+      <tbody>
+        {% for d in result.deadlines %}
+        <tr class="border-b border-slate-100">
+          <td class="py-2 pr-4">{{ d.event }}</td>
+          <td class="py-2 font-medium">{{ d.deadline }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {% if result.checks %}
+  <div class="card">
+    <h3 class="font-bold text-lg mb-2">✅ Чек-лист допуска</h3>
+    <ul class="text-sm space-y-1">
+      {% if result.checks.needs_license is not none %}
+      <li>{{ '🔴' if result.checks.needs_license else '🟢' }} Лицензия: <b>{{ 'нужна' if result.checks.needs_license else 'не требуется' }}</b></li>
+      {% endif %}
+      {% if result.checks.needs_registry_rf is not none %}
+      <li>{{ '🔴' if result.checks.needs_registry_rf else '🟢' }} Реестр РФ/ЕАЭС (ПП-616/617/878): <b>{{ 'требуется' if result.checks.needs_registry_rf else 'не требуется' }}</b></li>
+      {% endif %}
+      {% if result.checks.needs_experience is not none %}
+      <li>{{ '🔴' if result.checks.needs_experience else '🟢' }} Опыт исполнения аналогичных контрактов: <b>{{ 'требуется' if result.checks.needs_experience else 'не требуется' }}</b>
+        {% if result.checks.experience_details %}<span class="text-slate-500">— {{ result.checks.experience_details }}</span>{% endif %}
+      </li>
+      {% endif %}
+      {% if result.checks.needs_smp is not none %}
+      <li>{{ '🟡' if result.checks.needs_smp else '⚪' }} СМП-льгота: <b>{{ 'да (только субъекты МСП)' if result.checks.needs_smp else 'нет ограничения' }}</b></li>
+      {% endif %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {% if result.draft_offer %}
+  <div class="card">
+    <h3 class="font-bold text-lg mb-2">✍️ Черновик коммерческого предложения</h3>
+    <p class="text-slate-700 whitespace-pre-line text-sm leading-relaxed">{{ result.draft_offer }}</p>
+  </div>
+  {% endif %}
+</div>
+{% endif %}

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}МосПоставка помогатор{% endblock %}</title>
+  <script>
+    // Применяем тему ДО рендера, чтобы избежать «вспышки» светлой темы
+    (function() {
+      var saved = localStorage.getItem('mp-theme');
+      var prefers = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var theme = saved || (prefers ? 'dark' : 'light');
+      if (theme === 'dark') document.documentElement.classList.add('dark');
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' };
+  </script>
+  <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+  <style>
+    :root {
+      --brand: #0f766e;
+      --brand-dark: #115e59;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #ffffff;
+      --border: #e5e7eb;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --input-bg: #ffffff;
+      --input-border: #d1d5db;
+    }
+    html.dark {
+      --brand: #2dd4bf;
+      --brand-dark: #14b8a6;
+      --bg: #0b1220;
+      --surface: #0f172a;
+      --surface-2: #111c2e;
+      --border: #1e293b;
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --input-bg: #0f172a;
+      --input-border: #334155;
+    }
+    body {
+      font-family: -apple-system, "Segoe UI", system-ui, "Inter", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .btn { background: var(--brand); color: #fff; padding: .55rem 1rem; border-radius: .5rem; font-weight: 600; }
+    .btn:hover { background: var(--brand-dark); }
+    html.dark .btn { color: #042f2e; }
+    .btn-secondary { background: var(--surface); color: var(--brand); border: 1px solid var(--brand); padding: .55rem 1rem; border-radius: .5rem; font-weight: 600; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 1rem; padding: 1.5rem; color: var(--text); }
+    .input { border: 1px solid var(--input-border); border-radius: .5rem; padding: .55rem .75rem; width: 100%; background: var(--input-bg); color: var(--text); }
+    .input:focus { outline: 2px solid var(--brand); border-color: var(--brand); }
+    .input::placeholder { color: var(--text-muted); }
+    .label { font-size: .875rem; font-weight: 600; color: var(--text); margin-bottom: .25rem; display: block; }
+    .badge-high { background: #fee2e2; color: #991b1b; }
+    .badge-medium { background: #fef3c7; color: #92400e; }
+    .badge-low { background: #dcfce7; color: #166534; }
+    html.dark .badge-high { background: #450a0a; color: #fca5a5; }
+    html.dark .badge-medium { background: #422006; color: #fcd34d; }
+    html.dark .badge-low { background: #052e16; color: #86efac; }
+    /* Цветные поясняющие карточки в результатах */
+    html.dark .bg-emerald-50 { background-color: #052e16 !important; }
+    html.dark .bg-red-50     { background-color: #450a0a !important; }
+    html.dark .bg-amber-50   { background-color: #422006 !important; }
+    html.dark .bg-slate-50   { background-color: #0f172a !important; }
+    html.dark .bg-blue-50    { background-color: #0c1e3a !important; }
+    html.dark .border-emerald-300 { border-color: #047857 !important; }
+    html.dark .border-red-300     { border-color: #b91c1c !important; }
+    html.dark .border-amber-300   { border-color: #b45309 !important; }
+    html.dark .text-emerald-700, html.dark .text-emerald-800 { color: #6ee7b7 !important; }
+    html.dark .text-red-700, html.dark .text-red-800 { color: #fca5a5 !important; }
+    html.dark .text-amber-700, html.dark .text-amber-800 { color: #fcd34d !important; }
+    html.dark .text-slate-500 { color: #94a3b8 !important; }
+    html.dark .text-slate-600 { color: #cbd5e1 !important; }
+    html.dark .text-slate-700, html.dark .text-slate-800, html.dark .text-slate-900 { color: #e2e8f0 !important; }
+    html.dark .text-teal-700 { color: var(--brand) !important; }
+    html.dark .border-slate-200, html.dark .border-slate-300 { border-color: var(--border) !important; }
+    html.dark .bg-white { background-color: var(--surface) !important; }
+    html.dark table { color: var(--text); }
+    html.dark th, html.dark td { border-color: var(--border) !important; }
+    html.dark thead { background-color: var(--surface-2) !important; }
+    html.dark tbody tr:hover { background-color: var(--surface-2) !important; }
+    /* Переключатель темы */
+    .theme-toggle {
+      background: transparent; border: 1px solid var(--border); color: var(--text);
+      padding: .4rem .65rem; border-radius: .5rem; font-size: .85rem; cursor: pointer;
+      display: inline-flex; align-items: center; gap: .35rem;
+    }
+    .theme-toggle:hover { background: var(--surface-2); }
+    html.dark .theme-toggle .icon-sun { display: inline; }
+    html.dark .theme-toggle .icon-moon { display: none; }
+    .theme-toggle .icon-sun { display: none; }
+    .theme-toggle .icon-moon { display: inline; }
+  </style>
+</head>
+<body class="min-h-screen">
+  <header style="background: var(--surface); border-bottom: 1px solid var(--border);">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between gap-3">
+      <a href="/" class="flex items-center gap-2">
+        <span class="text-2xl">🎯</span>
+        <span class="text-lg font-bold" style="color: var(--brand);">МосПоставка помогатор</span>
+      </a>
+      <nav class="flex gap-1 text-sm flex-wrap items-center">
+        <a href="/auto/" class="px-3 py-2 rounded-lg" style="color: var(--brand); font-weight: 600;">⚡ Авто-разбор</a>
+        <a href="/tz/" class="px-3 py-2 rounded-lg" style="color: var(--text);">AI-разбор ТЗ</a>
+        <a href="/contractor/" class="px-3 py-2 rounded-lg" style="color: var(--text);">Анализ ИНН</a>
+        <a href="/calculator/" class="px-3 py-2 rounded-lg" style="color: var(--text);">Калькулятор АУСН</a>
+        <button type="button" class="theme-toggle ml-2" onclick="toggleTheme()" title="Сменить тему">
+          <span class="icon-moon">🌙</span>
+          <span class="icon-sun">☀️</span>
+          <span id="theme-label">Тема</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-8">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="max-w-6xl mx-auto px-4 py-8 text-xs" style="color: var(--text-muted);">
+    МосПоставка помогатор · АУСН-friendly · 44-ФЗ / 223-ФЗ ·
+    <a href="https://clearspending.ru" class="underline">данные «Госзатраты»</a> ·
+    <a href="https://groq.com" class="underline">AI: Groq Llama&nbsp;3.3</a>
+  </footer>
+
+  <script>
+    function applyThemeLabel() {
+      var label = document.getElementById('theme-label');
+      if (!label) return;
+      label.textContent = document.documentElement.classList.contains('dark') ? 'Светлая' : 'Тёмная';
+    }
+    function toggleTheme() {
+      var dark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem('mp-theme', dark ? 'dark' : 'light');
+      applyThemeLabel();
+    }
+    document.addEventListener('DOMContentLoaded', applyThemeLabel);
+  </script>
+</body>
+</html>

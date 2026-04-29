@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">🔎 Анализ заказчика и конкурентов</h1>
+<p class="text-slate-600 mb-6 text-sm">
+  Введите ИНН организации — получите статистику по контрактам с zakupki.gov.ru:
+  сумму, средний чек, динамику по годам и главных контрагентов.
+</p>
+
+<form hx-post="/contractor/analyze" hx-target="#result" hx-indicator="#sp" class="card" id="contractor-form">
+  <div class="grid md:grid-cols-3 gap-4">
+    <div class="md:col-span-2">
+      <label class="label" for="inn">ИНН (10 или 12 цифр)</label>
+      <input class="input" name="inn" id="inn" required pattern="\d{10}|\d{12}"
+             placeholder="7704123456" value="{{ prefill_inn or '' }}">
+    </div>
+    <div>
+      <label class="label" for="role">Роль</label>
+      <select class="input" name="role" id="role">
+        <option value="supplier" {% if prefill_role != 'customer' %}selected{% endif %}>Поставщик (исполняет)</option>
+        <option value="customer" {% if prefill_role == 'customer' %}selected{% endif %}>Заказчик (закупает)</option>
+      </select>
+    </div>
+  </div>
+  <div class="mt-4 flex gap-3 items-center">
+    <button class="btn" type="submit">Проанализировать</button>
+    <span id="sp" class="htmx-indicator text-sm text-slate-500">⏳ Читаем реестр контрактов zakupki.gov.ru...</span>
+  </div>
+</form>
+
+<div id="result" class="mt-6"></div>
+
+{% if prefill_inn %}
+<script>
+  // Автозапуск анализа, если ИНН передан в URL
+  document.addEventListener('DOMContentLoaded', function () {
+    const form = document.getElementById('contractor-form');
+    if (form && window.htmx) htmx.trigger(form, 'submit');
+  });
+</script>
+{% endif %}
+{% endblock %}

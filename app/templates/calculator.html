@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">📊 Калькулятор маржи (АУСН)</h1>
+<p class="text-slate-600 mb-6 text-sm">
+  Считает налог по АУСН (8% «Доходы» или 20% «Доходы−Расходы», мин.&nbsp;3%),
+  обеспечения заявки и контракта, чистую прибыль и точку безубытка.
+  Формирует пошаговую стратегию аукциона.
+</p>
+
+<form hx-post="/calculator/compute" hx-target="#result" class="card">
+  <div class="grid md:grid-cols-2 gap-5">
+    <div>
+      <h3 class="font-bold mb-3">Условия закупки</h3>
+      <label class="label" for="nmck">НМЦК (₽)</label>
+      <input class="input mb-3" name="nmck" id="nmck" type="number" step="0.01" placeholder="500000" required>
+
+      <label class="label" for="bid_price">Ваша цена предложения (₽)</label>
+      <input class="input mb-3" name="bid_price" type="number" step="0.01" placeholder="450000" required>
+
+      <label class="label" for="bid_security_pct">Обеспечение заявки, %</label>
+      <input class="input mb-3" name="bid_security_pct" type="number" step="0.1" value="1">
+
+      <label class="label" for="contract_security_pct">Обеспечение контракта, %</label>
+      <input class="input" name="contract_security_pct" type="number" step="0.1" value="5">
+    </div>
+
+    <div>
+      <h3 class="font-bold mb-3">Себестоимость и режим</h3>
+      <label class="label" for="cost">Себестоимость товара (₽)</label>
+      <input class="input mb-3" name="cost" type="number" step="0.01" placeholder="300000">
+
+      <label class="label" for="logistics">Логистика, упаковка, монтаж (₽)</label>
+      <input class="input mb-3" name="logistics" type="number" step="0.01" placeholder="20000">
+
+      <label class="label" for="other_expenses">Прочие расходы (банк, ЭЦП, площадка) (₽)</label>
+      <input class="input mb-3" name="other_expenses" type="number" step="0.01" placeholder="5000">
+
+      <label class="label" for="regime">Режим АУСН</label>
+      <select class="input mb-3" name="regime" id="regime">
+        <option value="income">«Доходы» — 8%</option>
+        <option value="income_minus_expenses">«Доходы минус расходы» — 20% (мин. 3%)</option>
+      </select>
+
+      <label class="label" for="target_profit">Минимальная желаемая прибыль (₽)</label>
+      <input class="input" name="target_profit" type="number" step="0.01" value="0">
+    </div>
+  </div>
+
+  <div class="mt-5">
+    <button class="btn" type="submit">Рассчитать</button>
+  </div>
+</form>
+
+<div id="result" class="mt-6"></div>
+{% endblock %}

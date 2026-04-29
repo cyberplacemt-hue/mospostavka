@@ -1,0 +1,75 @@
+{% set profit = economics.profit() %}
+{% set margin = economics.margin_pct() %}
+{% set tax = economics.tax() %}
+
+<div class="grid md:grid-cols-4 gap-3">
+  <div class="card">
+    <div class="text-xs uppercase text-slate-500">Выручка</div>
+    <div class="text-xl font-bold">{{ "{:,.2f}".format(economics.revenue).replace(',', ' ') }} ₽</div>
+  </div>
+  <div class="card">
+    <div class="text-xs uppercase text-slate-500">Расходы</div>
+    <div class="text-xl font-bold">{{ "{:,.2f}".format(economics.total_expenses).replace(',', ' ') }} ₽</div>
+  </div>
+  <div class="card">
+    <div class="text-xs uppercase text-slate-500">Налог АУСН</div>
+    <div class="text-xl font-bold text-amber-700">{{ "{:,.2f}".format(tax).replace(',', ' ') }} ₽</div>
+    <div class="text-xs text-slate-500 mt-1">
+      {% if regime == 'income' %}8% от выручки
+      {% else %}20% от прибыли (минимум 3% от выручки){% endif %}
+    </div>
+  </div>
+  <div class="card {% if profit < 0 %}border-red-300 bg-red-50{% else %}border-emerald-300 bg-emerald-50{% endif %}">
+    <div class="text-xs uppercase text-slate-500">Чистая прибыль</div>
+    <div class="text-xl font-bold {% if profit < 0 %}text-red-700{% else %}text-emerald-700{% endif %}">
+      {{ "{:,.2f}".format(profit).replace(',', ' ') }} ₽
+    </div>
+    <div class="text-xs mt-1">Маржа: <b>{{ margin }}%</b></div>
+  </div>
+</div>
+
+<div class="grid md:grid-cols-3 gap-3 mt-3">
+  <div class="card">
+    <div class="text-xs uppercase text-slate-500">Обеспечение заявки</div>
+    <div class="text-lg font-bold">{{ "{:,.2f}".format(economics.bid_security_amount()).replace(',', ' ') }} ₽</div>
+  </div>
+  <div class="card">
+    <div class="text-xs uppercase text-slate-500">Обеспечение контракта</div>
+    <div class="text-lg font-bold">{{ "{:,.2f}".format(economics.contract_security_amount()).replace(',', ' ') }} ₽</div>
+  </div>
+  <div class="card">
+    <div class="text-xs uppercase text-slate-500">Точка безубытка</div>
+    <div class="text-lg font-bold">{{ "{:,.2f}".format(break_even).replace(',', ' ') }} ₽</div>
+  </div>
+</div>
+
+{% if strategy %}
+<div class="card mt-5">
+  <h3 class="font-bold text-lg mb-3">🎯 Стратегия аукциона (шаг 0.5% от НМЦК)</h3>
+  <p class="text-xs text-slate-500 mb-3">
+    Можно делать ставки в этом диапазоне. Опускаться ниже точки безубытка опасно.
+  </p>
+  <div class="overflow-y-auto max-h-96">
+    <table class="text-sm w-full">
+      <thead class="text-slate-500 text-xs uppercase sticky top-0 bg-white">
+        <tr><th class="text-left py-1">Шаг</th><th class="text-right">Цена, ₽</th><th class="text-right">Снижение от НМЦК</th></tr>
+      </thead>
+      <tbody>
+        {% for row in strategy %}
+        <tr class="border-t border-slate-100 {% if row.is_break_even %}bg-amber-50 font-bold{% endif %}">
+          <td class="py-1.5">{{ loop.index }} {% if row.is_break_even %}⚠️ безубыток{% endif %}</td>
+          <td class="text-right">{{ "{:,.2f}".format(row.price).replace(',', ' ') }}</td>
+          <td class="text-right">{{ row.discount_pct }}%</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="card mt-5 text-xs text-slate-600">
+  <b>Памятка АУСН-2026:</b> ставки 8% / 20%, лимит дохода 60 млн&nbsp;₽,
+  до 5 сотрудников, страховые взносы ИП — 0&nbsp;₽,
+  только безналичные расчёты через уполномоченные банки.
+</div>

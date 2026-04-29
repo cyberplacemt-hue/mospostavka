@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">⚡ Авто-разбор по номеру извещения</h1>
+<p class="text-slate-600 mb-6 text-sm">
+  Введите реестровый номер закупки (19 цифр для 44-ФЗ, 11 для 223-ФЗ) — приложение
+  само подтянет НМЦК, заказчика, сроки, документы и сразу выполнит расчёт маржи и AI-разбор.
+</p>
+
+<form hx-post="/auto/lookup" hx-target="#result" hx-indicator="#sp" class="card">
+  <div class="grid md:grid-cols-3 gap-4 mb-4">
+    <div class="md:col-span-2">
+      <label class="label" for="reg_number">Номер извещения</label>
+      <input class="input font-mono" name="reg_number" id="reg_number"
+             pattern="\d{9,25}" required
+             placeholder="0173100009725000123">
+    </div>
+    <div>
+      <label class="label" for="discount_pct">Планируемое снижение, %</label>
+      <input class="input" name="discount_pct" id="discount_pct" type="number" step="0.5" value="5">
+    </div>
+  </div>
+
+  <details class="mb-4">
+    <summary class="cursor-pointer text-sm font-semibold text-teal-700">
+      Параметры калькулятора (свернуть/развернуть)
+    </summary>
+    <div class="grid md:grid-cols-3 gap-3 mt-3">
+      <div>
+        <label class="label" for="cost">Себестоимость, ₽</label>
+        <input class="input" name="cost" type="number" step="0.01" placeholder="0">
+      </div>
+      <div>
+        <label class="label" for="logistics">Логистика, ₽</label>
+        <input class="input" name="logistics" type="number" step="0.01" placeholder="0">
+      </div>
+      <div>
+        <label class="label" for="other_expenses">Прочие расходы, ₽</label>
+        <input class="input" name="other_expenses" type="number" step="0.01" placeholder="0">
+      </div>
+      <div>
+        <label class="label" for="regime">Режим АУСН</label>
+        <select class="input" name="regime" id="regime">
+          <option value="income">«Доходы» — 8%</option>
+          <option value="income_minus_expenses">«Доходы−Расходы» — 20%</option>
+        </select>
+      </div>
+      <div>
+        <label class="label" for="target_profit">Мин. прибыль, ₽</label>
+        <input class="input" name="target_profit" type="number" step="0.01" value="0">
+      </div>
+    </div>
+  </details>
+
+  <label class="flex items-center gap-2 text-sm">
+    <input type="checkbox" name="ai_analyze" value="on" checked>
+    Прогнать через AI-разбор (резюме + риски + черновик заявки)
+  </label>
+
+  <div class="mt-4 flex gap-3 items-center">
+    <button class="btn" type="submit">Загрузить и разобрать</button>
+    <span id="sp" class="htmx-indicator text-sm text-slate-500">⏳ Запрашиваем источники, скачиваем документацию...</span>
+  </div>
+</form>
+
+<div class="mt-4 text-xs text-slate-500">
+  💡 Источники данных: <b>clearspending.ru</b> (основной) и <b>zakupki.gov.ru</b> (резервный, парсинг карточки).
+</div>
+
+<div id="result" class="mt-6"></div>
+{% endblock %}

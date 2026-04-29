@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">🧠 AI-разбор техзадания</h1>
+<p class="text-slate-600 mb-6 text-sm">
+  Загрузите PDF/DOCX/TXT с техническим заданием или вставьте текст. AI выдаст резюме,
+  найдёт скрытые требования, ловушки и подготовит черновик заявки.
+</p>
+
+<form method="post" action="/tz/analyze" enctype="multipart/form-data"
+      hx-post="/tz/analyze" hx-target="#result" hx-encoding="multipart/form-data"
+      hx-indicator="#tz-spinner">
+  <div class="card">
+    <label class="label" for="file">Файл с ТЗ (PDF / DOCX / TXT)</label>
+    <input class="input" type="file" name="file" id="file" accept=".pdf,.docx,.txt">
+
+    <div class="my-4 text-center text-slate-400 text-sm">или</div>
+
+    <label class="label" for="text">Текст ТЗ или извещения</label>
+    <textarea class="input font-mono text-sm" name="text" id="text" rows="10"
+              placeholder="Вставьте сюда текст техзадания, описание объекта закупки, требования..."></textarea>
+
+    <div class="mt-4 flex gap-3 items-center">
+      <button class="btn" type="submit">Разобрать</button>
+      <span id="tz-spinner" class="htmx-indicator text-sm text-slate-500">⏳ AI анализирует...</span>
+    </div>
+  </div>
+</form>
+
+<div id="result" class="mt-6"></div>
+{% endblock %}
