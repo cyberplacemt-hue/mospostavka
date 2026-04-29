@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="text-2xl font-bold mb-4">🧠 AI-разбор техзадания</h1>
+<h1 class="text-2xl font-bold mb-4 flex items-center gap-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a8 8 0 0 0-8 8c0 3.4 2 6.1 5 7.4V20h6v-2.6c3-1.3 5-4 5-7.4a8 8 0 0 0-8-8z"/><line x1="9" y1="22" x2="15" y2="22"/></svg> AI-разбор техзадания</h1>
 <p class="text-slate-600 mb-6 text-sm">
   Загрузите PDF/DOCX/TXT с техническим заданием или вставьте текст. AI выдаст резюме,
   найдёт скрытые требования, ловушки и подготовит черновик заявки.
@@ -21,7 +21,7 @@
 
     <div class="mt-4 flex gap-3 items-center">
       <button class="btn" type="submit">Разобрать</button>
-      <span id="tz-spinner" class="htmx-indicator text-sm text-slate-500">⏳ AI анализирует...</span>
+      <span id="tz-spinner" class="htmx-indicator text-sm text-slate-500">AI анализирует...</span>
     </div>
   </div>
 </form>

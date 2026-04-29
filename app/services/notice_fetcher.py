@@ -139,7 +139,8 @@ OTHER_PATHS = [
 async def _probe_url(client: httpx.AsyncClient, url: str, reg_number: str) -> tuple[str, str, str] | None:
     try:
         resp = await client.get(url)
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
+        log.warning("probe_url HTTP error: %s", exc)
         return None
     if resp.status_code != 200:
         return None
@@ -336,7 +337,8 @@ async def _fetch_documents(reg_number: str, notice_url: str = "") -> list[dict]:
             for url in candidate_urls[:2]:
                 try:
                     resp = await client.get(url)
-                except httpx.HTTPError:
+                except httpx.HTTPError as exc:
+                    log.warning("fetch_documents page HTTP error: %s", exc)
                     continue
                 if resp.status_code != 200 or len(resp.text) < 5000:
                     continue
@@ -361,7 +363,8 @@ async def _fetch_documents(reg_number: str, notice_url: str = "") -> list[dict]:
                             seen[file_url] = {"name": name, "url": file_url}
                 if seen:
                     break
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
+        log.warning("fetch_documents HTTP error: %s", exc)
         return []
 
     return list(seen.values())[:50]

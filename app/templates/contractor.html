@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 class="text-2xl font-bold mb-4">🔎 Анализ заказчика и конкурентов</h1>
+<h1 class="text-2xl font-bold mb-4 flex items-center gap-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg> Анализ заказчика и конкурентов</h1>
 <p class="text-slate-600 mb-6 text-sm">
   Введите ИНН организации — получите статистику по контрактам с zakupki.gov.ru:
   сумму, средний чек, динамику по годам и главных контрагентов.
@@ -10,8 +10,9 @@
   <div class="grid md:grid-cols-3 gap-4">
     <div class="md:col-span-2">
       <label class="label" for="inn">ИНН (10 или 12 цифр)</label>
-      <input class="input" name="inn" id="inn" required pattern="\d{10}|\d{12}"
-             placeholder="7704123456" value="{{ prefill_inn or '' }}">
+      <input class="input font-mono" name="inn" id="inn" required pattern="\d{10}|\d{12}"
+             placeholder="7704123456" value="{{ prefill_inn or '' }}"
+             oninvalid="this.setCustomValidity('Введите 10 или 12 цифр ИНН')" oninput="this.setCustomValidity('')">
     </div>
     <div>
       <label class="label" for="role">Роль</label>
@@ -23,7 +24,7 @@
   </div>
   <div class="mt-4 flex gap-3 items-center">
     <button class="btn" type="submit">Проанализировать</button>
-    <span id="sp" class="htmx-indicator text-sm text-slate-500">⏳ Читаем реестр контрактов zakupki.gov.ru...</span>
+    <span id="sp" class="htmx-indicator text-sm text-slate-500">Читаем реестр контрактов zakupki.gov.ru...</span>
   </div>
 </form>
 

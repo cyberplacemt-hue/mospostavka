@@ -16,8 +16,8 @@
   {% endif %}
 
   <div class="card">
-    <h3 class="font-bold text-lg mb-2">📋 Резюме</h3>
-    <p class="text-slate-700">{{ result.summary }}</p>
+    <h3 class="font-bold text-lg mb-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg> Резюме</h3>
+    <p style="color: var(--text-secondary)">{{ result.summary }}</p>
     {% if result.object %}
     <p class="text-sm text-slate-500 mt-2"><b>Объект закупки:</b> {{ result.object }}</p>
     {% endif %}
@@ -25,7 +25,7 @@
 
   {% if result.risks %}
   <div class="card">
-    <h3 class="font-bold text-lg mb-3">⚠️ Риски и ловушки</h3>
+    <h3 class="font-bold text-lg mb-3"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> Риски и ловушки</h3>
     <div class="space-y-3">
       {% for risk in result.risks %}
       <div class="border-l-4 pl-3 py-1
@@ -39,7 +39,7 @@
             {% else %}badge-low{% endif %}">{{ risk.level }}</span>
           <b>{{ risk.title }}</b>
         </div>
-        <p class="text-sm text-slate-700 mt-1">{{ risk.description }}</p>
+        <p class="text-sm mt-1" style="color: var(--text-secondary)">{{ risk.description }}</p>
         {% if risk.recommendation %}
         <p class="text-sm text-teal-700 mt-1">→ {{ risk.recommendation }}</p>
         {% endif %}
@@ -51,8 +51,8 @@
 
   {% if result.key_requirements %}
   <div class="card">
-    <h3 class="font-bold text-lg mb-2">📌 Ключевые требования</h3>
-    <ul class="list-disc pl-5 space-y-1 text-sm text-slate-700">
+    <h3 class="font-bold text-lg mb-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4.5l-4 4L7 10l-1.5 1.5 7 7L14 17l1.5-4 4-4L15 4.5z"/><path d="M9 15l-4.5 4.5"/><path d="M14.5 4L20 9.5"/></svg> Ключевые требования</h3>
+    <ul class="list-disc pl-5 space-y-1 text-sm" style="color: var(--text-secondary)">
       {% for req in result.key_requirements %}<li>{{ req }}</li>{% endfor %}
     </ul>
   </div>
@@ -60,10 +60,10 @@
 
   {% if result.documents_needed %}
   <div class="card">
-    <h3 class="font-bold text-lg mb-2">📁 Документы для заявки</h3>
-    <ul class="space-y-1 text-sm text-slate-700">
+    <h3 class="font-bold text-lg mb-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Документы для заявки</h3>
+    <ul class="space-y-1 text-sm" style="color: var(--text-secondary)">
       {% for doc in result.documents_needed %}
-      <li>☐ {{ doc }}</li>
+      <li><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/></svg> {{ doc }}</li>
       {% endfor %}
     </ul>
   </div>
@@ -71,11 +71,11 @@
 
   {% if result.deadlines %}
   <div class="card">
-    <h3 class="font-bold text-lg mb-2">🗓️ Сроки</h3>
+    <h3 class="font-bold text-lg mb-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Сроки</h3>
     <table class="text-sm w-full">
       <tbody>
         {% for d in result.deadlines %}
-        <tr class="border-b border-slate-100">
+        <tr class="border-b" style="border-color: var(--border)">
           <td class="py-2 pr-4">{{ d.event }}</td>
           <td class="py-2 font-medium">{{ d.deadline }}</td>
         </tr>
@@ -87,21 +87,21 @@
 
   {% if result.checks %}
   <div class="card">
-    <h3 class="font-bold text-lg mb-2">✅ Чек-лист допуска</h3>
+    <h3 class="font-bold text-lg mb-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> Чек-лист допуска</h3>
     <ul class="text-sm space-y-1">
       {% if result.checks.needs_license is not none %}
-      <li>{{ '🔴' if result.checks.needs_license else '🟢' }} Лицензия: <b>{{ 'нужна' if result.checks.needs_license else 'не требуется' }}</b></li>
+      <li>{% if result.checks.needs_license %}<span class="dot dot-red"></span>{% else %}<span class="dot dot-green"></span>{% endif %} Лицензия: <b>{{ 'нужна' if result.checks.needs_license else 'не требуется' }}</b></li>
       {% endif %}
       {% if result.checks.needs_registry_rf is not none %}
-      <li>{{ '🔴' if result.checks.needs_registry_rf else '🟢' }} Реестр РФ/ЕАЭС (ПП-616/617/878): <b>{{ 'требуется' if result.checks.needs_registry_rf else 'не требуется' }}</b></li>
+      <li>{% if result.checks.needs_registry_rf %}<span class="dot dot-red"></span>{% else %}<span class="dot dot-green"></span>{% endif %} Реестр РФ/ЕАЭС (ПП-616/617/878): <b>{{ 'требуется' if result.checks.needs_registry_rf else 'не требуется' }}</b></li>
       {% endif %}
       {% if result.checks.needs_experience is not none %}
-      <li>{{ '🔴' if result.checks.needs_experience else '🟢' }} Опыт исполнения аналогичных контрактов: <b>{{ 'требуется' if result.checks.needs_experience else 'не требуется' }}</b>
+      <li>{% if result.checks.needs_experience %}<span class="dot dot-red"></span>{% else %}<span class="dot dot-green"></span>{% endif %} Опыт исполнения аналогичных контрактов: <b>{{ 'требуется' if result.checks.needs_experience else 'не требуется' }}</b>
         {% if result.checks.experience_details %}<span class="text-slate-500">— {{ result.checks.experience_details }}</span>{% endif %}
       </li>
       {% endif %}
       {% if result.checks.needs_smp is not none %}
-      <li>{{ '🟡' if result.checks.needs_smp else '⚪' }} СМП-льгота: <b>{{ 'да (только субъекты МСП)' if result.checks.needs_smp else 'нет ограничения' }}</b></li>
+      <li>{% if result.checks.needs_smp %}<span class="dot dot-amber"></span>{% else %}<span class="dot dot-gray"></span>{% endif %} СМП-льгота: <b>{{ 'да (только субъекты МСП)' if result.checks.needs_smp else 'нет ограничения' }}</b></li>
       {% endif %}
     </ul>
   </div>
@@ -109,8 +109,8 @@
 
   {% if result.draft_offer %}
   <div class="card">
-    <h3 class="font-bold text-lg mb-2">✍️ Черновик коммерческого предложения</h3>
-    <p class="text-slate-700 whitespace-pre-line text-sm leading-relaxed">{{ result.draft_offer }}</p>
+    <h3 class="font-bold text-lg mb-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> Черновик коммерческого предложения</h3>
+    <p class="whitespace-pre-line text-sm leading-relaxed" style="color: var(--text-secondary)">{{ result.draft_offer }}</p>
   </div>
   {% endif %}
 </div>

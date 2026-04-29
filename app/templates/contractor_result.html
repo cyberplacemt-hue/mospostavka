@@ -7,7 +7,7 @@
 
 {% if summary and summary.total_count == 0 %}
 <div class="card">
-  <p class="text-slate-700">По ИНН <b>{{ inn }}</b> ({{ 'заказчик' if role == 'customer' else 'поставщик' }})
+  <p style="color: var(--text-secondary)">По ИНН <b>{{ inn }}</b> ({{ 'заказчик' if role == 'customer' else 'поставщик' }})
     контрактов в реестре zakupki.gov.ru не найдено.</p>
 </div>
 {% endif %}
@@ -16,22 +16,22 @@
 <div class="space-y-5">
   <div class="grid md:grid-cols-4 gap-3">
     <div class="card">
-      <div class="text-xs uppercase text-slate-500">Показано контрактов</div>
+      <div class="stat-label">Показано контрактов</div>
       <div class="text-2xl font-bold">{{ summary.total_count }}</div>
       {% if summary.total_in_registry and summary.total_in_registry > summary.total_count %}
       <div class="text-xs text-slate-500 mt-1">всего в реестре: {{ summary.total_in_registry }}</div>
       {% endif %}
     </div>
     <div class="card">
-      <div class="text-xs uppercase text-slate-500">Сумма (выборка), ₽</div>
+      <div class="stat-label">Сумма (выборка), ₽</div>
       <div class="text-2xl font-bold">{{ "{:,.0f}".format(summary.total_sum).replace(',', ' ') }}</div>
     </div>
     <div class="card">
-      <div class="text-xs uppercase text-slate-500">Средний контракт</div>
+      <div class="stat-label">Средний контракт</div>
       <div class="text-2xl font-bold">{{ "{:,.0f}".format(summary.avg_sum).replace(',', ' ') }} ₽</div>
     </div>
     <div class="card">
-      <div class="text-xs uppercase text-slate-500">Роль</div>
+      <div class="stat-label">Роль</div>
       <div class="text-2xl font-bold">{{ 'Заказчик' if role == 'customer' else 'Поставщик' }}</div>
     </div>
   </div>
@@ -41,7 +41,7 @@
     <h3 class="font-bold text-lg mb-3">Статусы контрактов</h3>
     <div class="flex flex-wrap gap-2">
       {% for status, cnt in summary.by_status.items() %}
-      <span class="px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-700 text-sm">
+      <span class="px-3 py-1 rounded-full bg-slate-100 text-sm">
         {{ status }}: <b>{{ cnt }}</b>
       </span>
       {% endfor %}
@@ -58,7 +58,7 @@
       </thead>
       <tbody>
         {% for s in summary.top_customers %}
-        <tr class="border-t border-slate-100 dark:border-slate-700">
+        <tr class="border-t" style="border-color: var(--border)">
           <td class="py-2 pr-2">{{ s.name }}</td>
           <td class="text-right">{{ s.count }}</td>
           <td class="text-right font-medium">{{ "{:,.0f}".format(s.sum).replace(',', ' ') }}</td>
@@ -78,7 +78,7 @@
       </thead>
       <tbody>
         {% for year, ystat in summary.by_year.items() %}
-        <tr class="border-t border-slate-100 dark:border-slate-700">
+        <tr class="border-t" style="border-color: var(--border)">
           <td class="py-2">{{ year }}</td>
           <td class="text-right">{{ ystat.count }}</td>
           <td class="text-right font-medium">{{ "{:,.0f}".format(ystat.sum).replace(',', ' ') }}</td>
@@ -94,14 +94,14 @@
     <h3 class="font-bold text-lg mb-3">Последние контракты</h3>
     <div class="space-y-3">
       {% for c in summary.recent %}
-      <div class="border-t border-slate-100 dark:border-slate-700 pt-3 first:border-t-0 first:pt-0">
+      <div class="border-t pt-3 first:border-t-0 first:pt-0" style="border-color: var(--border)">
         <div class="flex flex-wrap items-baseline gap-2 mb-1">
-          <a href="{{ c.url }}" target="_blank" rel="noopener" class="font-mono text-sm text-blue-700 dark:text-blue-300 hover:underline">№ {{ c.reg_number }}</a>
+           <a href="{{ c.url }}" target="_blank" rel="noopener" class="font-mono text-sm text-blue-700 hover:underline">№ {{ c.reg_number }}</a>
           {% if c.sign_date %}<span class="text-xs text-slate-500">{{ c.sign_date }}</span>{% endif %}
-          {% if c.status %}<span class="text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700">{{ c.status }}</span>{% endif %}
+           {% if c.status %}<span class="text-xs px-2 py-0.5 rounded bg-slate-100">{{ c.status }}</span>{% endif %}
           <span class="ml-auto font-bold">{{ "{:,.0f}".format(c.price).replace(',', ' ') }} ₽</span>
         </div>
-        <div class="text-sm text-slate-700 dark:text-slate-300">{{ c.subject }}</div>
+        <div class="text-sm" style="color: var(--text-secondary)">{{ c.subject }}</div>
         {% if c.customer and c.customer != '—' %}
         <div class="text-xs text-slate-500 mt-1">Заказчик: {{ c.customer }}</div>
         {% endif %}

@@ -1,4 +1,4 @@
-"""Pipeline: управление списком извещений и их статусами."""
+﻿"""Pipeline: управление списком извещений и их статусами."""
 from __future__ import annotations
 
 import asyncio
@@ -24,18 +24,53 @@ _ALLOWED_KEYS = {
     "nmck", "law", "status", "year",
 }
 
+_STATUS_LABELS = {
+    "Найдена": "Найдена",
+    "Анализ": "Анализ",
+    "Решение: подаю": "Решение: подаю",
+    "Заявка готовится": "Заявка готовится",
+    "Заявка подана": "Заявка подана",
+    "Ожидание итогов": "Ожидание итогов",
+    "Выиграл": "Выиграл",
+    "Проиграл": "Проиграл",
+    "Исполнение": "Исполнение",
+    "Завершено": "Завершено",
+    "Отказ": "Отказ",
+}
+
+_STATUS_COLORS = {
+    "Найдена": "badge-low",
+    "Анализ": "badge-medium",
+    "Решение: подаю": "badge-low",
+    "Заявка готовится": "badge-medium",
+    "Заявка подана": "badge-medium",
+    "Ожидание итогов": "badge-medium",
+    "Выиграл": "badge-low",
+    "Проиграл": "badge-high",
+    "Исполнение": "badge-medium",
+    "Завершено": "badge-low",
+    "Отказ": "badge-high",
+}
+
 
 @router.get("/", response_class=HTMLResponse)
 async def page(request: Request):
     await asyncio.to_thread(db.init_db)
-    notices = await asyncio.to_thread(db.list_notices, limit=50)
+    tenders = await asyncio.to_thread(db.list_tenders)
     counts = {
-        s: await asyncio.to_thread(db.count_notices, status=s)
+        s: await asyncio.to_thread(db.count_tenders, status=s)
         for s in db.STATUS_ORDER
     }
     return templates.TemplateResponse(
         "pipeline.html",
-        {"request": request, "notices": notices, "counts": counts, "statuses": db.STATUS_ORDER},
+        {
+            "request": request,
+            "tenders": tenders,
+            "counts": counts,
+            "statuses": db.STATUS_ORDER,
+            "status_labels": _STATUS_LABELS,
+            "status_colors": _STATUS_COLORS,
+        },
     )
 
 
@@ -54,7 +89,7 @@ async def add_notice(
         raise HTTPException(404, str(exc))
 
     filtered = {k: v for k, v in notice.items() if k in _ALLOWED_KEYS}
-    await asyncio.to_thread(db.upsert_notice, filtered)
+    await asyncio.to_thread(db.save_tender, filtered)
 
     return await _render_dropdown(request)
 
@@ -64,7 +99,7 @@ async def delete_notice(
     request: Request,
     reg_number: str = Form(...),
 ):
-    await asyncio.to_thread(db.delete_notice, reg_number.strip())
+    await asyncio.to_thread(db.delete_tender_by_reg, reg_number.strip())
     return await _render_dropdown(request)
 
 
@@ -77,7 +112,10 @@ async def update_status(
     reg_number = reg_number.strip()
     if status not in db.STATUS_ORDER:
         raise HTTPException(400, f"Недопустимый статус: {status}")
-    await asyncio.to_thread(db.update_status, reg_number, status)
+    tender = await asyncio.to_thread(db.get_tender_by_reg, reg_number)
+    if not tender:
+        raise HTTPException(404, "Извещение не найдено")
+    await asyncio.to_thread(db.update_tender_status, tender["id"], status)
     return await _render_dropdown(request)
 
 
@@ -87,28 +125,20 @@ async def ai_analyze(
     reg_number: str = Form(...),
 ):
     reg_number = reg_number.strip()
-    await asyncio.to_thread(db.update_status, reg_number, "analyzing")
+    tender = await asyncio.to_thread(db.get_tender_by_reg, reg_number)
+    if not tender:
+        raise HTTPException(404, "Извещение не найдено")
+    await asyncio.to_thread(db.update_tender_status, tender["id"], "Анализ")
     try:
-        notice_row = await asyncio.to_thread(db.get_notice, reg_number)
-        if not notice_row or notice_row == -1:
-            raise HTTPException(404, "Извещение не найдено")
-        payload = notice_row.get("payload") or "{}"
-        try:
-            notice_data = json.loads(payload) if isinstance(payload, str) else payload
-        except json.JSONDecodeError:
-            notice_data = {}
-        text = groq_ai.heuristic_fallback(str(notice_data)).get("summary", str(notice_data))
-        if notice_data:
-            parts = []
-            for k in ("title", "customer_name", "nmck", "law"):
-                if notice_data.get(k):
-                    parts.append(str(notice_data[k]))
-            text = " ".join(parts) if parts else str(notice_data)
+        text = str(tender.get("title", "")) or str(tender)
         ai_result = await groq_ai.analyze_tz(text)
-        await asyncio.to_thread(db.update_status, reg_number, "ai_done", ai_result=ai_result)
+        await asyncio.to_thread(
+            db.update_tender_economics, tender["id"], notes=ai_result
+        )
+        await asyncio.to_thread(db.update_tender_status, tender["id"], "Решение: подаю")
     except Exception as exc:
         log.warning("ai_analyze error: %s", exc)
-        await asyncio.to_thread(db.update_status, reg_number, "error")
+        await asyncio.to_thread(db.update_tender_status, tender["id"], "Отказ")
     return await _render_dropdown(request)
 
 
@@ -119,42 +149,52 @@ async def calc_notice(
     cost: str = Form("0"),
     logistics: str = Form("0"),
     other_expenses: str = Form("0"),
-    regime: str = Form("ausn_income"),
+    regime: str = Form("income"),
     target_profit: str = Form("0"),
 ):
     reg_number = reg_number.strip()
-    await asyncio.to_thread(db.update_status, reg_number, "calculating")
+    tender = await asyncio.to_thread(db.get_tender_by_reg, reg_number)
+    if not tender:
+        raise HTTPException(404, "Извещение не найдено")
     try:
-        notice_row = await asyncio.to_thread(db.get_notice, reg_number)
-        if not notice_row or notice_row == -1:
-            raise HTTPException(404, "Извещение не найдено")
-        nmck = Decimal(str(notice_row.get("nmck", 0)))
+        nmck = Decimal(str(tender.get("nmck", 0)))
         cost_d = Decimal(str(cost or "0").replace(",", "."))
         log_d = Decimal(str(logistics or "0").replace(",", "."))
         oth_d = Decimal(str(other_expenses or "0").replace(",", "."))
         target_d = Decimal(str(target_profit or "0").replace(",", "."))
         break_even = ausn.break_even_price(cost_d, log_d, oth_d, regime, target_d)
         strategy = ausn.auction_strategy(nmck, break_even)
-        calc_result = {
-            "break_even": str(break_even),
-            "strategy": strategy[:20],
-            "regime": regime,
-            "nmck": str(nmck),
-        }
-        await asyncio.to_thread(db.update_status, reg_number, "done", calc_result=calc_result)
+        await asyncio.to_thread(
+            db.update_tender_economics,
+            tender["id"],
+            bid_price=float(nmck),
+            cost=float(cost_d),
+            logistics=float(log_d),
+            other_expenses=float(oth_d),
+            regime=regime,
+            notes=strategy,
+        )
+        await asyncio.to_thread(db.update_tender_status, tender["id"], "Заявка готовится")
     except Exception as exc:
         log.warning("calc error: %s", exc)
-        await asyncio.to_thread(db.update_status, reg_number, "error")
+        await asyncio.to_thread(db.update_tender_status, tender["id"], "Отказ")
     return await _render_dropdown(request)
 
 
 async def _render_dropdown(request: Request) -> HTMLResponse:
-    notices = await asyncio.to_thread(db.list_notices, limit=50)
+    tenders = await asyncio.to_thread(db.list_tenders)
     counts = {
-        s: await asyncio.to_thread(db.count_notices, status=s)
+        s: await asyncio.to_thread(db.count_tenders, status=s)
         for s in db.STATUS_ORDER
     }
     return templates.TemplateResponse(
         "pipeline_dropdown.html",
-        {"request": request, "notices": notices, "counts": counts, "statuses": db.STATUS_ORDER},
+        {
+            "request": request,
+            "tenders": tenders,
+            "counts": counts,
+            "statuses": db.STATUS_ORDER,
+            "status_labels": _STATUS_LABELS,
+            "status_colors": _STATUS_COLORS,
+        },
     )

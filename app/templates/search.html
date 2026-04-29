@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Поиск закупок{% endblock %}
 {% block content %}
-<h1 class="text-2xl font-bold mb-4">🔍 Поиск закупок по ключевым словам</h1>
+<h1 class="text-2xl font-bold mb-4 flex items-center gap-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg> Поиск закупок по ключевым словам</h1>
 <p class="text-slate-600 mb-6 text-sm">
   Введите ключевые слова (например, «медицинское оборудование», «аптечка», «дефибриллятор»)
   — поиск пройдёт по реестру закупок zakupki.gov.ru.
@@ -16,7 +16,7 @@
     </div>
     <button class="btn" type="submit">Найти</button>
   </div>
-  <span id="sp" class="htmx-indicator text-sm text-slate-500">⏳ Ищем закупки...</span>
+  <span id="sp" class="htmx-indicator text-sm text-slate-500">Ищем закупки...</span>
 </form>
 
 <div id="result" class="mt-6"></div>
