@@ -6,7 +6,10 @@
     Введите номер извещения — всё подтянется автоматически:
     НМЦК, заказчик, сроки, документация, AI-разбор рисков и расчёт маржи.
   </p>
-  <a href="/auto/" class="inline-block btn mt-6 text-base">⚡ Начать — ввести номер извещения</a>
+  <div class="mt-6 flex gap-3 justify-center flex-wrap">
+    <a href="/auto/" class="inline-block btn text-base">⚡ Ввести номер извещения</a>
+    <a href="/search/" class="inline-block btn-secondary text-base">🔍 Поиск по ключевым словам</a>
+  </div>
 </section>
 
 <h2 class="text-xl font-bold mt-12 mb-4 text-center text-slate-700">Или по отдельности:</h2>
@@ -41,19 +44,44 @@
 </section>
 
 <section class="mt-10 card">
-  <h2 class="font-bold text-lg mb-3">⚙️ Что нужно настроить (опционально)</h2>
-  <ul class="text-sm text-slate-700 space-y-2 list-disc pl-5">
-    <li>
-      <b>GROQ_API_KEY</b> — бесплатный ключ для AI-разбора ТЗ.
-      Получите на <a class="text-teal-700 underline" href="https://console.groq.com/keys" target="_blank">console.groq.com/keys</a>.
-      Лимит: 1000 разборов в день.
-    </li>
-    <li>
-      <b>CLEARSPENDING_KEY</b> — ключ к API «Госзатраты» (закупки.гов.рф).
-      Регистрация на <a class="text-teal-700 underline" href="https://clearspending.ru/for-developers" target="_blank">clearspending.ru/for-developers</a>.
-      Лимит: 1000 запросов в месяц (можно увеличить).
-    </li>
-  </ul>
+  <h2 class="font-bold text-lg mb-3">⚙️ Настройка API-ключей</h2>
+  <form hx-post="/save-keys" hx-target="#save-result" hx-swap="innerHTML" class="space-y-4">
+    <div>
+      <label class="label" for="groq_api_key">GROQ_API_KEY</label>
+      <input class="input" type="password" name="groq_api_key" id="groq_api_key"
+             placeholder="{{ groq_key_masked or 'Введите ключ Groq' }}">
+      <p class="text-xs text-slate-500 mt-1">Бесплатный ключ для AI-разбора ТЗ.
+        <a class="text-teal-700 underline" href="https://console.groq.com/keys" target="_blank">Получить на console.groq.com/keys</a>.
+        Лимит: 1000 разборов в день.</p>
+    </div>
+    <div>
+      <label class="label" for="clearspending_key">CLEARSPENDING_KEY</label>
+      <input class="input" type="password" name="clearspending_key" id="clearspending_key"
+             placeholder="{{ clearspending_key_masked or 'Введите ключ Госзатраты' }}">
+      <p class="text-xs text-slate-500 mt-1">Ключ к API «Госзатраты».
+        <a class="text-teal-700 underline" href="https://clearspending.ru/for-developers" target="_blank">Регистрация</a>.
+        Лимит: 1000 запросов в месяц.</p>
+    </div>
+    <div>
+      <label class="label" for="gigachat_client_id">GIGACHAT_CLIENT_ID</label>
+      <input class="input" type="password" name="gigachat_client_id" id="gigachat_client_id"
+             placeholder="{{ gigachat_client_id_masked or 'Введите Client ID' }}">
+    </div>
+    <div>
+      <label class="label" for="gigachat_client_secret">GIGACHAT_CLIENT_SECRET</label>
+      <input class="input" type="password" name="gigachat_client_secret" id="gigachat_client_secret"
+             placeholder="{{ gigachat_client_secret_masked or 'Введите Client Secret' }}">
+    </div>
+    <div>
+      <label class="label" for="gigachat_scope">GIGACHAT_SCOPE</label>
+      <input class="input" type="text" name="gigachat_scope" id="gigachat_scope"
+             value="{{ gigachat_scope or 'GIGACHAT_API_PERS' }}">
+    </div>
+    <div class="flex gap-3 items-center">
+      <button class="btn" type="submit">Сохранить ключи</button>
+      <span id="save-result"></span>
+    </div>
+  </form>
   <p class="text-xs text-slate-500 mt-3">
     Без ключей AI-модуль работает в режиме эвристики, а данные по ИНН могут быть недоступны.
   </p>

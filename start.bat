@@ -1,0 +1,8 @@
+@echo off
+chcp 65001 >nul 2>&1
+cd /d "%~dp0"
+if exist .venv\Scripts\python.exe (
+    .venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8081
+) else (
+    python -m uvicorn app.main:app --host 127.0.0.1 --port 8081
+)

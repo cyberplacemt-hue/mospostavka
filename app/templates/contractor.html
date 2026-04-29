@@ -31,7 +31,6 @@
 
 {% if prefill_inn %}
 <script>
-  // Автозапуск анализа, если ИНН передан в URL
   document.addEventListener('DOMContentLoaded', function () {
     const form = document.getElementById('contractor-form');
     if (form && window.htmx) htmx.trigger(form, 'submit');

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
@@ -10,7 +11,10 @@ from fastapi.templating import Jinja2Templates
 from app.services import clearspending
 
 router = APIRouter()
-templates = Jinja2Templates(directory="app/templates")
+TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+
+_VALID_ROLES = {"supplier", "customer"}
 
 
 def _is_inn(value: str) -> bool:
@@ -34,7 +38,9 @@ async def analyze(
     inn = inn.strip()
     error = None
     summary = None
-    raw = None
+
+    if role not in _VALID_ROLES:
+        role = "supplier"
 
     if not _is_inn(inn):
         error = "ИНН должен содержать 10 цифр (юрлицо) или 12 (ИП/физлицо)."
@@ -48,6 +54,8 @@ async def analyze(
                 "Источник — публичный реестр контрактов на zakupki.gov.ru. "
                 "Если ошибка повторяется, попробуйте позже или проверьте ИНН."
             )
+        except Exception as exc:
+            error = f"Неожиданная ошибка: {exc}"
 
     return templates.TemplateResponse(
         "contractor_result.html",

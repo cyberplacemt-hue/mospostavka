@@ -1,32 +1,23 @@
 """Анализ контрактов организации по ИНН.
 
 Источник: реестр контрактов на zakupki.gov.ru (HTML EPZ).
-Это бесплатный публичный поиск, без ключа и регистрации, доступный
-с российских IP. После закрытия openapi.clearspending.ru и api.spending.gov.ru
-прямого JSON API больше нет, поэтому мы извлекаем данные из HTML страницы
-поисковой выдачи реестра контрактов.
-
-Что собираем по каждому контракту:
-  • реестровый номер
-  • заказчик
-  • цена контракта (₽)
-  • объект закупки (краткое описание)
-  • дата заключения
-  • статус (Исполнение / Исполнение завершено / …)
-
-Затем агрегируем: суммарный оборот, среднюю цену, динамику по годам,
-топ заказчиков, статусы.
+Бесплатный публичный поиск, без ключа и регистрации.
 """
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 from urllib.parse import urlencode
 
 import httpx
+from bs4 import BeautifulSoup
+
+from app.services import cache
 
 BASE_URL = "https://zakupki.gov.ru/epz/contract/search/results.html"
 TIMEOUT = 25.0
+CACHE_TTL = 300.0
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -35,23 +26,35 @@ HEADERS = {
     "Accept-Language": "ru,en;q=0.8",
 }
 
+log = logging.getLogger(__name__)
+
+_VALID_ROLES = {"supplier", "customer"}
+
+_PAGE_SIZE = 50
+
 
 class ClearSpendingError(RuntimeError):
     pass
 
 
-# ---------- HTTP ----------
+_client: httpx.AsyncClient | None = None
+
+
+async def _get_client() -> httpx.AsyncClient:
+    global _client
+    if _client is None or _client.is_closed:
+        _client = httpx.AsyncClient(timeout=TIMEOUT, headers=HEADERS, follow_redirects=True)
+    return _client
+
 
 async def _fetch_results_page(params: dict[str, Any]) -> str:
     qs = urlencode(params, doseq=True)
     url = f"{BASE_URL}?{qs}"
     try:
-        async with httpx.AsyncClient(
-            timeout=TIMEOUT, headers=HEADERS, follow_redirects=True, verify=False
-        ) as client:
-            resp = await client.get(url)
-            resp.raise_for_status()
-            return resp.text
+        client = await _get_client()
+        resp = await client.get(url)
+        resp.raise_for_status()
+        return resp.text
     except httpx.HTTPStatusError as exc:
         raise ClearSpendingError(
             f"zakupki.gov.ru вернул {exc.response.status_code}"
@@ -59,8 +62,6 @@ async def _fetch_results_page(params: dict[str, Any]) -> str:
     except httpx.HTTPError as exc:
         raise ClearSpendingError(f"Сеть: {exc}") from exc
 
-
-# ---------- Парсинг ----------
 
 _RE_NUMBER = re.compile(r"reestrNumber=(\d{19,20})")
 _RE_PRICE = re.compile(r"([\d\s\u00a0]+(?:[.,]\d+)?)\s*(?:&nbsp;)?\s*(?:&#8381;|₽|руб)", re.IGNORECASE)
@@ -74,7 +75,6 @@ def _parse_money(raw: str) -> float:
     if not cleaned:
         return 0.0
     cleaned = cleaned.replace(",", ".")
-    # если несколько точек, последняя – десятичный разделитель
     if cleaned.count(".") > 1:
         head, _, tail = cleaned.rpartition(".")
         cleaned = head.replace(".", "") + "." + tail
@@ -82,25 +82,6 @@ def _parse_money(raw: str) -> float:
         return float(cleaned)
     except ValueError:
         return 0.0
-
-
-_FIELD_LABELS = (
-    "Цена контракта",
-    "Заключение контракта",
-    "Срок исполнения",
-    "Объекты закупки",
-    "Размещен контракт в реестре контрактов",
-    "Обновлен контракт в реестре контрактов",
-    "Заказчик",
-    "Вложения",
-    "Сведения закупки",
-    "Сведения о заказчике",
-    "Дополнительная информация",
-    "Реквизиты закупки",
-    "Уникальный номер позиции плана-графика",
-    "Контракт",
-)
-_STOP_LABELS_RE = "|".join(re.escape(l) for l in _FIELD_LABELS)
 
 
 def _clean_text(chunk: str) -> str:
@@ -111,42 +92,43 @@ def _clean_text(chunk: str) -> str:
     return s.strip()
 
 
-def _field(text: str, label: str, max_len: int = 300) -> str:
-    """Строковое значение поля между подписью и следующей подписью."""
-    pattern = rf"{re.escape(label)}\s+(.+?)(?=\s+(?:{_STOP_LABELS_RE})\b|$)"
-    m = re.search(pattern, text, re.DOTALL)
-    if not m:
-        return ""
-    return m.group(1).strip()[:max_len]
-
-
-def _parse_card(chunk: str) -> dict | None:
-    rn_match = _RE_NUMBER.search(chunk)
-    if not rn_match:
+def _parse_card_bs(entry: BeautifulSoup) -> dict | None:
+    link = entry.find("a", href=_RE_NUMBER)
+    if not link:
         return None
-    reg_number = rn_match.group(1)
+    m = _RE_NUMBER.search(link.get("href", ""))
+    if not m:
+        return None
+    reg_number = m.group(1)
 
-    text = _clean_text(chunk)
+    status = ""
+    status_el = entry.find(class_=re.compile(r"registry-entry__header-mid__title"))
+    if status_el:
+        status = status_el.get_text(strip=True)
 
-    # Заказчик — берём из исходного HTML внутри <a>…</a> после «Заказчик»
+    text = entry.get_text(separator=" ", strip=True)
+
     customer = ""
-    cust_block = re.search(
-        r"Заказчик.*?<a[^>]*>(.+?)</a>", chunk, re.DOTALL
-    )
-    if cust_block:
-        customer = _clean_text(cust_block.group(1))
+    cust_label = entry.find(string=re.compile(r"Заказчик"))
+    if cust_label:
+        a_tag = cust_label.find_next("a")
+        if a_tag:
+            customer = a_tag.get_text(strip=True)
 
-    subject = _field(text, "Объекты закупки")
-    price = _parse_money(_field(text, "Цена контракта"))
+    subject = ""
+    subj_match = re.search(r"Объекты закупки\s+(.+?)(?:\s+Заключение|\s+Цена|\s+Срок|\s+Размещен|\s+Обновлен|\s+Вложения|\s+Сведения|\s+Дополнительная|\s+Реквизиты|\s+Уникальный|\s+Контракт|$)", text, re.DOTALL)
+    if subj_match:
+        subject = subj_match.group(1).strip()[:300]
 
-    sign_text = _field(text, "Заключение контракта")
-    sign_match = _RE_DATE.search(sign_text)
-    sign_date = sign_match.group(1) if sign_match else ""
+    price = 0.0
+    price_match = re.search(r"Цена контракта\s+([\d\s\u00a0]+(?:[.,]\d+)?)", text)
+    if price_match:
+        price = _parse_money(price_match.group(1))
 
-    status_match = re.search(
-        r"registry-entry__header-mid__title[^>]*>\s*([^<]+)\s*<", chunk
-    )
-    status = _clean_text(status_match.group(1)) if status_match else ""
+    sign_date = ""
+    sign_match = re.search(r"Заключение контракта\s+.*?(\d{2}\.\d{2}\.\d{4})", text)
+    if sign_match:
+        sign_date = sign_match.group(1)
 
     return {
         "reg_number": reg_number,
@@ -160,27 +142,31 @@ def _parse_card(chunk: str) -> dict | None:
 
 
 def _parse_total(html: str) -> int:
-    """Сколько всего записей нашёл реестр."""
+    soup = BeautifulSoup(html, "lxml")
+    el = soup.find(attrs={"data-count": True})
+    if el:
+        try:
+            return int(el["data-count"])
+        except (ValueError, TypeError):
+            pass
     m = re.search(r"Найдено\s*[:\-]?\s*<[^>]+>\s*([\d\s\u00a0]+)", html)
     if m:
         return int(re.sub(r"\D", "", m.group(1)) or "0")
-    m = re.search(r'data-count="(\d+)"', html)
-    if m:
-        return int(m.group(1))
     return 0
 
 
 def _parse_cards(html: str) -> list[dict]:
-    # Каждая карточка начинается с registry-entry__header
-    parts = re.split(r'registry-entry__header"', html)
+    soup = BeautifulSoup(html, "lxml")
+    entries = soup.find_all(class_=re.compile(r"registry-entry"))
     cards: list[dict] = []
-    for p in parts[1:]:
-        # ограничиваем кусок до начала следующего блока (на всякий случай)
-        chunk = p[:15000]
-        card = _parse_card(chunk)
-        if card:
-            cards.append(card)
-    # уникализуем по reg_number
+    for entry in entries:
+        try:
+            card = _parse_card_bs(entry)
+            if card:
+                cards.append(card)
+        except Exception as exc:
+            log.debug("parse card error: %s", exc)
+            continue
     seen: set[str] = set()
     uniq: list[dict] = []
     for c in cards:
@@ -191,20 +177,20 @@ def _parse_cards(html: str) -> list[dict]:
     return uniq
 
 
-# ---------- Публичный API ----------
-
 async def contracts_by_inn(
     inn: str, role: str = "supplier", limit: int = 50, max_pages: int = 3
 ) -> dict:
-    """Контракты, в которых организация с указанным ИНН выступает в роли role.
-
-    role:
-      - "supplier" — поставщик / исполнитель;
-      - "customer" — заказчик.
-    """
     inn = inn.strip()
     if not inn.isdigit() or len(inn) not in (10, 12):
         raise ClearSpendingError("ИНН должен содержать 10 или 12 цифр")
+    if role not in _VALID_ROLES:
+        raise ClearSpendingError(f"Роль должна быть одной из: {', '.join(sorted(_VALID_ROLES))}")
+
+    cache_key = f"contracts:{inn}:{role}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        log.debug("contracts_by_inn: кэш-попадание для %s", inn)
+        return cached
 
     base_params: dict[str, Any] = {
         "morphology": "on",
@@ -213,7 +199,7 @@ async def contracts_by_inn(
         "fz94": "on",
         "sortBy": "UPDATE_DATE",
         "sortDirection": "false",
-        "recordsPerPage": "_50",
+        "recordsPerPage": f"_{_PAGE_SIZE}",
         "showLotsInfoHidden": "false",
     }
     if role == "customer":
@@ -225,26 +211,33 @@ async def contracts_by_inn(
     total = 0
     for page in range(1, max_pages + 1):
         params = {**base_params, "pageNumber": str(page)}
-        html = await _fetch_results_page(params)
+        try:
+            html = await _fetch_results_page(params)
+        except ClearSpendingError:
+            continue
         if page == 1:
             total = _parse_total(html)
-        cards = _parse_cards(html)
+        try:
+            cards = _parse_cards(html)
+        except Exception as exc:
+            raise ClearSpendingError(f"Ошибка парсинга: {exc}") from exc
         if not cards:
             break
         all_cards.extend(cards)
         if len(all_cards) >= limit:
             break
-        if len(cards) < 10:  # последняя страница
+        if len(cards) < _PAGE_SIZE:
             break
 
-    # обрежем
     all_cards = all_cards[:limit]
-    return {
+    result = {
         "inn": inn,
         "role": role,
         "total_in_registry": total or len(all_cards),
         "contracts": all_cards,
     }
+    cache.set(cache_key, result, ttl=CACHE_TTL)
+    return result
 
 
 def aggregate_contracts(payload: dict) -> dict:
@@ -271,18 +264,16 @@ def aggregate_contracts(payload: dict) -> dict:
         price = float(c.get("price") or 0)
         total_sum += price
 
-        # год по дате заключения
         date = c.get("sign_date") or ""
-        year = date[-4:] if date else "—"
+        m_date = _RE_DATE.search(date)
+        year = m_date.group(1)[-4:] if m_date else "—"
         ystat = by_year.setdefault(year, {"count": 0, "sum": 0.0})
         ystat["count"] += 1
         ystat["sum"] += price
 
-        # статус
         status = c.get("status") or "—"
         by_status[status] = by_status.get(status, 0) + 1
 
-        # топ-заказчики (если ищем по supplier)
         if role == "supplier":
             cust = c.get("customer") or "—"
             row = customers.setdefault(cust, {"name": cust, "count": 0, "sum": 0.0})
@@ -294,7 +285,6 @@ def aggregate_contracts(payload: dict) -> dict:
         customers.values(), key=lambda r: r["sum"], reverse=True
     )[:5]
 
-    # «свежие» 5 контрактов
     def _date_key(c: dict) -> tuple[int, int, int]:
         d = c.get("sign_date") or ""
         m = re.match(r"(\d{2})\.(\d{2})\.(\d{4})", d)

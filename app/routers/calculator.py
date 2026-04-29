@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
@@ -10,7 +11,8 @@ from fastapi.templating import Jinja2Templates
 from app.services import ausn
 
 router = APIRouter()
-templates = Jinja2Templates(directory="app/templates")
+TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 
 def _d(value: str | float | int, default: str = "0") -> Decimal:
@@ -35,9 +37,15 @@ async def compute(
     other_expenses: str = Form("0"),
     bid_security_pct: str = Form("1"),
     contract_security_pct: str = Form("5"),
-    regime: str = Form("income"),
+    regime: str = Form("ausn_income"),
     target_profit: str = Form("0"),
+    has_employees: str = Form(""),
+    entity: str = Form("ip"),
 ):
+    has_emp = has_employees in ("on", "true", "1", "yes")
+    if entity not in ("ip", "ooo"):
+        entity = "ip"
+
     economics = ausn.TenderEconomics(
         revenue=_d(bid_price),
         cost=_d(cost),
@@ -65,5 +73,7 @@ async def compute(
             "break_even": break_even,
             "strategy": strategy,
             "regime": regime,
+            "has_employees": has_emp,
+            "entity": entity,
         },
     )

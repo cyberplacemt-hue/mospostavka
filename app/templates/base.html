@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}МосПоставка помогатор{% endblock %}</title>
   <script>
-    // Применяем тему ДО рендера, чтобы избежать «вспышки» светлой темы
     (function() {
       var saved = localStorage.getItem('mp-theme');
       var prefers = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -63,7 +62,6 @@
     html.dark .badge-high { background: #450a0a; color: #fca5a5; }
     html.dark .badge-medium { background: #422006; color: #fcd34d; }
     html.dark .badge-low { background: #052e16; color: #86efac; }
-    /* Цветные поясняющие карточки в результатах */
     html.dark .bg-emerald-50 { background-color: #052e16 !important; }
     html.dark .bg-red-50     { background-color: #450a0a !important; }
     html.dark .bg-amber-50   { background-color: #422006 !important; }
@@ -85,7 +83,6 @@
     html.dark th, html.dark td { border-color: var(--border) !important; }
     html.dark thead { background-color: var(--surface-2) !important; }
     html.dark tbody tr:hover { background-color: var(--surface-2) !important; }
-    /* Переключатель темы */
     .theme-toggle {
       background: transparent; border: 1px solid var(--border); color: var(--text);
       padding: .4rem .65rem; border-radius: .5rem; font-size: .85rem; cursor: pointer;
@@ -107,9 +104,11 @@
       </a>
       <nav class="flex gap-1 text-sm flex-wrap items-center">
         <a href="/auto/" class="px-3 py-2 rounded-lg" style="color: var(--brand); font-weight: 600;">⚡ Авто-разбор</a>
+        <a href="/search/" class="px-3 py-2 rounded-lg" style="color: var(--text);">🔍 Поиск</a>
         <a href="/tz/" class="px-3 py-2 rounded-lg" style="color: var(--text);">AI-разбор ТЗ</a>
         <a href="/contractor/" class="px-3 py-2 rounded-lg" style="color: var(--text);">Анализ ИНН</a>
         <a href="/calculator/" class="px-3 py-2 rounded-lg" style="color: var(--text);">Калькулятор АУСН</a>
+        <a href="/pipeline/" class="px-3 py-2 rounded-lg" style="color: var(--text);">📋 Pipeline</a>
         <button type="button" class="theme-toggle ml-2" onclick="toggleTheme()" title="Сменить тему">
           <span class="icon-moon">🌙</span>
           <span class="icon-sun">☀️</span>
@@ -124,7 +123,7 @@
   </main>
 
   <footer class="max-w-6xl mx-auto px-4 py-8 text-xs" style="color: var(--text-muted);">
-    МосПоставка помогатор · АУСН-friendly · 44-ФЗ / 223-ФЗ ·
+    МосПоставка помогатор v{{ version }} · АУСН-friendly · 44-ФЗ / 223-ФЗ ·
     <a href="https://clearspending.ru" class="underline">данные «Госзатраты»</a> ·
     <a href="https://groq.com" class="underline">AI: Groq Llama&nbsp;3.3</a>
   </footer>

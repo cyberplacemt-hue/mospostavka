@@ -12,11 +12,16 @@
     <div class="text-xl font-bold">{{ "{:,.2f}".format(economics.total_expenses).replace(',', ' ') }} ₽</div>
   </div>
   <div class="card">
-    <div class="text-xs uppercase text-slate-500">Налог АУСН</div>
+    <div class="text-xs uppercase text-slate-500">Налог</div>
     <div class="text-xl font-bold text-amber-700">{{ "{:,.2f}".format(tax).replace(',', ' ') }} ₽</div>
     <div class="text-xs text-slate-500 mt-1">
-      {% if regime == 'income' %}8% от выручки
-      {% else %}20% от прибыли (минимум 3% от выручки){% endif %}
+      {% if regime == 'ausn_income' %}АУСН 8% от выручки
+      {% elif regime == 'ausn_dr' %}АУСН 20% (мин. 3%)
+      {% elif regime == 'usn_income' %}УСН 6% от выручки
+      {% elif regime == 'usn_dr' %}УСН 15% (мин. 1%)
+      {% elif regime == 'osno' %}ОСНО: НДФЛ + НДС
+      {% elif regime == 'psn' %}ПСН: патент
+      {% else %}8% от выручки{% endif %}
     </div>
   </div>
   <div class="card {% if profit < 0 %}border-red-300 bg-red-50{% else %}border-emerald-300 bg-emerald-50{% endif %}">

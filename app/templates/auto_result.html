@@ -102,13 +102,16 @@
   {% set tax = economics.tax() %}
   <div class="card">
     <h3 class="font-bold text-lg mb-3">📊 Экономика при снижении на {{ discount_pct }}%</h3>
+    {% if calc_error %}
+    <div class="text-sm text-red-700 mb-2">⚠️ Ошибка расчёта: {{ calc_error }}</div>
+    {% endif %}
     <div class="grid md:grid-cols-4 gap-3">
       <div>
         <div class="text-xs uppercase text-slate-500">Ваша цена</div>
         <div class="text-lg font-bold">{{ "{:,.2f}".format(economics.revenue).replace(',', ' ') }} ₽</div>
       </div>
       <div>
-        <div class="text-xs uppercase text-slate-500">Налог АУСН</div>
+        <div class="text-xs uppercase text-slate-500">Налог</div>
         <div class="text-lg font-bold text-amber-700">{{ "{:,.2f}".format(tax).replace(',', ' ') }} ₽</div>
       </div>
       <div>
@@ -119,7 +122,9 @@
       </div>
       <div>
         <div class="text-xs uppercase text-slate-500">Безубыток</div>
-        <div class="text-lg font-bold">{{ "{:,.2f}".format(break_even).replace(',', ' ') }} ₽</div>
+        <div class="text-lg font-bold">
+          {% if break_even %}{{ "{:,.2f}".format(break_even).replace(',', ' ') }} ₽{% else %}—{% endif %}
+        </div>
       </div>
     </div>
 
@@ -181,6 +186,26 @@
       </div>
       {% endfor %}
     </div>
+    {% endif %}
+
+    {% if ai_result.checks %}
+    <h4 class="font-semibold mt-4 mb-2">✅ Чек-лист допуска</h4>
+    <ul class="text-sm space-y-1">
+      {% if ai_result.checks.needs_license is not none %}
+      <li>{{ '🔴' if ai_result.checks.needs_license else '🟢' }} Лицензия: <b>{{ 'нужна' if ai_result.checks.needs_license else 'не требуется' }}</b></li>
+      {% endif %}
+      {% if ai_result.checks.needs_registry_rf is not none %}
+      <li>{{ '🔴' if ai_result.checks.needs_registry_rf else '🟢' }} Реестр РФ/ЕАЭС: <b>{{ 'требуется' if ai_result.checks.needs_registry_rf else 'не требуется' }}</b></li>
+      {% endif %}
+      {% if ai_result.checks.needs_experience is not none %}
+      <li>{{ '🔴' if ai_result.checks.needs_experience else '🟢' }} Опыт: <b>{{ 'требуется' if ai_result.checks.needs_experience else 'не требуется' }}</b>
+        {% if ai_result.checks.experience_details %}<span class="text-slate-500">— {{ ai_result.checks.experience_details }}</span>{% endif %}
+      </li>
+      {% endif %}
+      {% if ai_result.checks.needs_smp is not none %}
+      <li>{{ '🟡' if ai_result.checks.needs_smp else '⚪' }} СМП-льгота: <b>{{ 'да' if ai_result.checks.needs_smp else 'нет' }}</b></li>
+      {% endif %}
+    </ul>
     {% endif %}
 
     {% if ai_result.documents_needed %}

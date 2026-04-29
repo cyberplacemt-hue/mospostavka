@@ -1,34 +1,32 @@
 """Получение данных закупки по номеру извещения.
 
-Источники (в порядке приоритета):
-  1. clearspending.ru — JSON API «Госзатраты», регистрозависимый ключ.
-  2. zakupki.gov.ru — публичная HTML-карточка (парсинг). Работает без авторизации,
-     но требует, чтобы выходной IP не был заблокирован порталом ЕИС
-     (надёжно — с российских IP).
-  3. zakupki.gov.ru — RSS-лента извещения (fallback с минимальным набором полей).
-
-В случае успеха возвращает словарь с нормализованными полями:
-  reg_number, title, customer_name, customer_inn, nmck, currency,
-  okpd2, etps_name, etps_url, publish_date, deadline_date, contract_security_pct,
-  bid_security_pct, source, raw_url, attachments[]
+Оптимизировано: все запросы параллельно, минимальные таймауты.
 """
 from __future__ import annotations
 
+import asyncio
 import html as html_module
+import logging
 import os
 import re
 from typing import Any
 from urllib.parse import urljoin
 
 import httpx
+from bs4 import BeautifulSoup, Tag
+
+from app.services import cache
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 )
-TIMEOUT = httpx.Timeout(20.0, connect=10.0)
+FAST_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
 PORTAL = "https://zakupki.gov.ru"
 CS_BASE = "https://clearspending.ru/api/v1"
+CACHE_TTL = 600.0
+
+log = logging.getLogger(__name__)
 
 
 class NoticeFetchError(RuntimeError):
@@ -36,15 +34,23 @@ class NoticeFetchError(RuntimeError):
 
 
 def _is_valid_reg_number(value: str) -> bool:
-    """Реестровый номер закупки — 19 цифр для 44-ФЗ и 11 для 223-ФЗ.
-
-    Реальные номера 44-ФЗ — ровно 19 цифр; 223-ФЗ — 11; ПП-615 — 19.
-    Принимаем 9–25 цифр, чтобы не отсечь экзотические форматы.
-    """
     return bool(re.fullmatch(r"\d{9,25}", value.strip()))
 
 
-# ────────────────────────────── ClearSpending ────────────────────────────────
+def _parse_money(raw: str) -> float:
+    if not raw:
+        return 0.0
+    cleaned = re.sub(r"[^\d,.]", "", raw.replace("\u00a0", "").replace(" ", ""))
+    if not cleaned:
+        return 0.0
+    cleaned = cleaned.replace(",", ".")
+    if cleaned.count(".") > 1:
+        head, _, tail = cleaned.rpartition(".")
+        cleaned = head.replace(".", "") + "." + tail
+    try:
+        return float(cleaned)
+    except ValueError:
+        return 0.0
 
 
 async def _from_clearspending(reg_number: str) -> dict | None:
@@ -54,12 +60,14 @@ async def _from_clearspending(reg_number: str) -> dict | None:
     if api_key:
         params["apiKey"] = api_key
 
-    async with httpx.AsyncClient(timeout=TIMEOUT, headers=headers, follow_redirects=True) as client:
-        # Пробуем поиск по извещениям и по контрактам.
+    async with httpx.AsyncClient(timeout=FAST_TIMEOUT, headers=headers, follow_redirects=True) as client:
+        tasks = []
         for path in ("/notifications/search", "/contracts/search"):
-            try:
-                resp = await client.get(f"{CS_BASE}{path}", params=params)
-            except httpx.HTTPError:
+            tasks.append(asyncio.create_task(client.get(f"{CS_BASE}{path}", params=params)))
+        responses = await asyncio.gather(*tasks, return_exceptions=True)
+
+        for resp in responses:
+            if isinstance(resp, Exception):
                 continue
             ct = resp.headers.get("content-type", "")
             if resp.status_code != 200 or "json" not in ct:
@@ -105,148 +113,174 @@ def _normalize_clearspending(payload: dict, reg_number: str) -> dict | None:
         "deadline_date": n.get("notificationEndDate") or n.get("collectingEndDate") or "",
         "law": n.get("federalLaw") or "44-ФЗ",
         "source": "clearspending.ru",
-        "raw_url": (
-            f"https://clearspending.ru/notification/?search={reg_number}"
-        ),
+        "raw_url": f"https://clearspending.ru/notification/?search={reg_number}",
         "attachments": [],
     }
 
 
-# ────────────────────────────── zakupki.gov.ru ───────────────────────────────
-
-
-# Кандидаты типов закупки на портале (для построения URL карточки)
-NOTICE_VIEW_PATHS = [
-    "/epz/order/notice/ea20/view/common-info.html",     # электронный аукцион 44-ФЗ (новый формат)
-    "/epz/order/notice/ea44/view/common-info.html",     # электронный аукцион 44-ФЗ
-    "/epz/order/notice/ok20/view/common-info.html",     # открытый конкурс новый
+PRIORITY_PATHS = [
+    "/epz/order/notice/ea20/view/common-info.html",
+    "/epz/order/notice/ea44/view/common-info.html",
+    "/epz/order/notice/zp223/view/common-info.html",
+]
+OTHER_PATHS = [
+    "/epz/order/notice/ok20/view/common-info.html",
     "/epz/order/notice/ok44/view/common-info.html",
-    "/epz/order/notice/zk20/view/common-info.html",     # запрос котировок новый
+    "/epz/order/notice/zk20/view/common-info.html",
     "/epz/order/notice/zk44/view/common-info.html",
     "/epz/order/notice/epNoticeEF44/view/common-info.html",
     "/epz/order/notice/ep20/view/common-info.html",
     "/epz/order/notice/ep44/view/common-info.html",
-    "/epz/order/notice/zp223/view/common-info.html",
     "/epz/order/notice/ok223/view/common-info.html",
     "/epz/order/notice/inquiry223/view/common-info.html",
 ]
 
 
+async def _probe_url(client: httpx.AsyncClient, url: str, reg_number: str) -> tuple[str, str, str] | None:
+    try:
+        resp = await client.get(url)
+    except httpx.HTTPError:
+        return None
+    if resp.status_code != 200:
+        return None
+    html_text = resp.text
+    if reg_number not in html_text or len(html_text) < 3000:
+        return None
+    matched_path = url.replace(f"{PORTAL}", "").split("?")[0]
+    return (url, html_text, matched_path)
+
+
 async def _from_zakupki_html(reg_number: str) -> dict | None:
     headers = {"User-Agent": USER_AGENT, "Accept": "text/html"}
-    async with httpx.AsyncClient(timeout=TIMEOUT, headers=headers, follow_redirects=True) as client:
-        # Сначала пробуем универсальный редирект через поиск
-        try:
-            search = await client.get(
-                f"{PORTAL}/epz/main/public/search/results.html",
-                params={"searchString": reg_number, "morphology": "on"},
-            )
-        except httpx.HTTPError as exc:
-            raise NoticeFetchError(f"zakupki.gov.ru недоступен: {exc}") from exc
+    async with httpx.AsyncClient(timeout=FAST_TIMEOUT, headers=headers, follow_redirects=True) as client:
+        urls = [f"{PORTAL}{p}?regNumber={reg_number}" for p in PRIORITY_PATHS]
+        tasks = [asyncio.create_task(_probe_url(client, u, reg_number)) for u in urls]
+        for coro in asyncio.as_completed(tasks):
+            result = await coro
+            if result:
+                return _parse_zakupki_html(result[1], reg_number, result[0], result[2])
 
-        target_url = None
-        if search.status_code == 200 and "common-info.html?regNumber=" + reg_number in search.text:
-            m = re.search(
-                rf'href="(/epz/order/notice/[^"]+common-info\.html\?regNumber={reg_number})"',
-                search.text,
-            )
-            if m:
-                target_url = urljoin(PORTAL, m.group(1))
+        for i in range(0, len(OTHER_PATHS), 3):
+            batch = OTHER_PATHS[i:i+3]
+            urls2 = [f"{PORTAL}{p}?regNumber={reg_number}" for p in batch]
+            tasks2 = [asyncio.create_task(_probe_url(client, u, reg_number)) for u in urls2]
+            for coro in asyncio.as_completed(tasks2):
+                result = await coro
+                if result:
+                    return _parse_zakupki_html(result[1], reg_number, result[0], result[2])
 
-        if not target_url:
-            # Перебираем известные пути
-            for path in NOTICE_VIEW_PATHS:
-                url = f"{PORTAL}{path}?regNumber={reg_number}"
-                try:
-                    head = await client.get(url)
-                except httpx.HTTPError:
-                    continue
-                if head.status_code == 200 and reg_number in head.text and ("Сведения закупки" in head.text or "Извещение" in head.text):
-                    target_url = url
-                    break
-
-        if not target_url:
-            return None
-
-        page = await client.get(target_url)
-        if page.status_code != 200:
-            return None
-
-    return _parse_zakupki_html(page.text, reg_number, target_url)
+    return None
 
 
 def _clean(text: str) -> str:
-    """Снять HTML-теги, раскодировать сущности и нормализовать пробелы."""
     no_tags = re.sub(r"<[^>]+>", " ", text)
     decoded = html_module.unescape(no_tags)
-    # неразрывные пробелы → обычные
     decoded = decoded.replace("\u00a0", " ").replace("\u2009", " ")
     return re.sub(r"\s+", " ", decoded).strip()
 
 
-def _extract_field(html: str, label: str) -> str:
-    """Ищет блок section__title=label, возвращает текст соседнего section__info."""
-    pattern = re.compile(
-        rf'section__title[^>]*>\s*{re.escape(label)}\s*</span>\s*'
-        rf'<span[^>]*section__info[^>]*>(.*?)</span>',
-        re.DOTALL | re.IGNORECASE,
-    )
-    m = pattern.search(html)
-    if m:
-        return _clean(m.group(1))
-    # Альтернативная разметка с div/section
-    alt = re.compile(
-        rf'>\s*{re.escape(label)}\s*<[^>]*>\s*</[^>]+>\s*<[^>]+>(.*?)<',
-        re.DOTALL | re.IGNORECASE,
-    )
-    m = alt.search(html)
-    return _clean(m.group(1)) if m else ""
+def _next_text(el: Tag) -> str:
+    for candidate in [
+        el.find_next_sibling(),
+        el.parent.find_next_sibling() if el.parent else None,
+    ]:
+        if candidate and isinstance(candidate, Tag):
+            return _clean(candidate.get_text())
+    return ""
 
 
-def _parse_zakupki_html(html: str, reg_number: str, url: str) -> dict:
-    title = _extract_field(html, "Наименование объекта закупки") \
-        or _extract_field(html, "Наименование закупки") or "—"
-    customer = _extract_field(html, "Наименование заказчика") \
-        or _extract_field(html, "Организация, осуществляющая размещение") or "—"
-    customer_inn = _extract_field(html, "ИНН")
-    nmck_raw = _extract_field(html, "Начальная (максимальная) цена контракта") \
-        or _extract_field(html, "Сумма") or ""
-    publish = _extract_field(html, "Размещено") or _extract_field(html, "Дата размещения извещения")
-    deadline = _extract_field(html, "Дата и время окончания срока подачи заявок") \
-        or _extract_field(html, "Окончание подачи заявок")
-    etp = _extract_field(html, "Наименование электронной площадки в информационно-телекоммуникационной сети «Интернет»") \
-        or _extract_field(html, "Наименование электронной площадки")
-    bid_sec = _extract_field(html, "Размер обеспечения заявки")
-    contract_sec = _extract_field(html, "Размер обеспечения исполнения контракта")
+def _extract_field_bs(soup: BeautifulSoup, label: str) -> str:
+    label_lower = label.lower()
+
+    for span in soup.find_all("span", class_="section__title"):
+        if label_lower in span.get_text(strip=True).lower():
+            info = span.find_next_sibling("span", class_="section__info")
+            if info:
+                return _clean(info.get_text())
+
+    for span in soup.find_all("span", class_="cardMainInfo__title"):
+        if label_lower in span.get_text(strip=True).lower():
+            content = span.find_next_sibling("span", class_="cardMainInfo__content")
+            if content:
+                return _clean(content.get_text())
+            txt = _next_text(span)
+            if txt:
+                return txt
+
+    for el in soup.find_all(string=re.compile(rf"^\s*{re.escape(label)}\s*$")):
+        parent = el.parent
+        if parent and isinstance(parent, Tag):
+            txt = _next_text(parent)
+            if txt:
+                return txt
+
+    for el in soup.find_all(string=re.compile(re.escape(label), re.IGNORECASE)):
+        parent = el.parent
+        if parent and isinstance(parent, Tag):
+            cls = " ".join(parent.get("class", []))
+            if any(k in cls for k in ["title", "label", "header", "greyText"]):
+                txt = _next_text(parent)
+                if txt:
+                    return txt
+
+    return ""
+
+
+def _extract_inn(soup: BeautifulSoup) -> str:
+    for span in soup.find_all("span", class_="greyText"):
+        if "ИНН" in span.get_text():
+            nxt = span.find_next_sibling("span")
+            if nxt:
+                m = re.search(r"(\d{10}|\d{12})", nxt.get_text())
+                if m:
+                    return m.group(1)
+    inn = _extract_field_bs(soup, "ИНН")
+    if inn:
+        m = re.search(r"(\d{10}|\d{12})", inn)
+        if m:
+            return m.group(1)
+    return ""
+
+
+def _parse_zakupki_html(html: str, reg_number: str, url: str, matched_path: str = "") -> dict:
+    soup = BeautifulSoup(html, "lxml")
+
+    is_223 = "223" in matched_path
+
+    title = _extract_field_bs(soup, "Наименование объекта закупки") \
+        or _extract_field_bs(soup, "Наименование закупки") or "—"
+    customer = _extract_field_bs(soup, "Наименование заказчика") \
+        or _extract_field_bs(soup, "Организация, осуществляющая размещение") or "—"
+    customer_inn = _extract_inn(soup)
+    nmck_raw = _extract_field_bs(soup, "Начальная (максимальная) цена контракта") \
+        or _extract_field_bs(soup, "Сумма") or ""
+    publish = _extract_field_bs(soup, "Размещено") or _extract_field_bs(soup, "Дата размещения извещения")
+    deadline = _extract_field_bs(soup, "Дата и время окончания срока подачи заявок") \
+        or _extract_field_bs(soup, "Окончание подачи заявок")
+    etp = _extract_field_bs(soup, "Наименование электронной площадки в информационно-телекоммуникационной сети «Интернет»") \
+        or _extract_field_bs(soup, "Наименование электронной площадки")
+    bid_sec = _extract_field_bs(soup, "Размер обеспечения заявки")
+    contract_sec = _extract_field_bs(soup, "Размер обеспечения исполнения контракта")
     okpd_match = re.findall(r"\b(\d{2}\.\d{2}\.\d{2}(?:\.\d{3})?)\b", html)
 
-    # СПЗ заказчика — берём из ссылки на профиль организации
     customer_reg_number = ""
-    m_org = re.search(
-        r'organization/view/info\.html\?reestrNumber=(\d{8,15})', html
-    )
+    m_org = re.search(r'organization/view/info\.html\?reestrNumber=(\d{8,15})', html)
     if m_org:
         customer_reg_number = m_org.group(1)
 
-    nmck_value = 0.0
-    nmck_clean = re.sub(r"[^0-9,.\s]", "", nmck_raw).replace(" ", "").replace(",", ".")
-    nmck_clean = re.sub(r"\.(?=\d{3}\b)", "", nmck_clean)  # убираем разделители тысяч-точкой
-    try:
-        nmck_value = float(nmck_clean) if nmck_clean else 0.0
-    except ValueError:
-        nmck_value = 0.0
+    nmck_value = _parse_money(nmck_raw)
 
-    # Документы (извлекаем ссылки с расширениями файлов)
     attachments = []
-    for m in re.finditer(
-        r'href="([^"]+)"[^>]*>([^<]+\.(?:pdf|docx?|xlsx?|zip|rar))',
-        html,
-        re.IGNORECASE,
-    ):
-        attachments.append({
-            "name": m.group(2).strip(),
-            "url": urljoin(PORTAL, m.group(1)),
-        })
+    for a_tag in soup.find_all("a", href=True):
+        href = a_tag["href"]
+        link_text = a_tag.get_text(strip=True)
+        if re.search(r"\.(?:pdf|docx?|xlsx?|zip|rar)$", link_text, re.IGNORECASE):
+            file_url = urljoin(PORTAL, href) if not href.startswith("http") else href
+            if not file_url.startswith(PORTAL):
+                continue
+            attachments.append({"name": link_text, "url": file_url})
+
+    law = "223-ФЗ" if is_223 else "44-ФЗ"
 
     return {
         "reg_number": reg_number,
@@ -265,47 +299,27 @@ def _parse_zakupki_html(html: str, reg_number: str, url: str) -> dict:
         "deadline_date": deadline,
         "bid_security_raw": bid_sec,
         "contract_security_raw": contract_sec,
-        "law": "44-ФЗ" if "44" in url else "223-ФЗ",
+        "law": law,
         "source": "zakupki.gov.ru (HTML)",
         "raw_url": url,
         "attachments": attachments[:30],
     }
 
 
-# ────────────────────────────── Главная функция ──────────────────────────────
-
-
-# Пути страницы «Документы» для разных видов закупок
 DOCS_VIEW_PATHS = [
     "/epz/order/notice/ea44/view/documents.html",
     "/epz/order/notice/ea20/view/documents.html",
-    "/epz/order/notice/ok44/view/documents.html",
-    "/epz/order/notice/ok20/view/documents.html",
-    "/epz/order/notice/zk44/view/documents.html",
-    "/epz/order/notice/zk20/view/documents.html",
-    "/epz/order/notice/ep44/view/documents.html",
-    "/epz/order/notice/ep20/view/documents.html",
-    "/epz/order/notice/epNoticeEF44/view/documents.html",
     "/epz/order/notice/zp223/view/documents.html",
-    "/epz/order/notice/ok223/view/documents.html",
-    "/epz/order/notice/inquiry223/view/documents.html",
 ]
 
 
 async def _fetch_documents(reg_number: str, notice_url: str = "") -> list[dict]:
-    """Скачивает страницу «Документы» извещения и возвращает все файлы.
-
-    Страница documents.html содержит полный список прикреплённых файлов
-    (ТЗ, ИКЗ, проект контракта, обоснование НМЦК, и т.п.) в разделе с классом
-    `attachment` — каждый файл имеет ссылку на filestore с uid.
-    """
     if not reg_number:
         return []
 
     headers = {"User-Agent": USER_AGENT, "Accept": "text/html"}
     candidate_urls: list[str] = []
 
-    # Если знаем URL common-info — мы знаем и вид закупки; меняем common-info → documents
     if notice_url:
         candidate_urls.append(notice_url.replace("common-info.html", "documents.html"))
 
@@ -317,9 +331,9 @@ async def _fetch_documents(reg_number: str, notice_url: str = "") -> list[dict]:
     seen: dict[str, dict] = {}
     try:
         async with httpx.AsyncClient(
-            timeout=TIMEOUT, headers=headers, follow_redirects=True, verify=False
+            timeout=FAST_TIMEOUT, headers=headers, follow_redirects=True
         ) as client:
-            for url in candidate_urls:
+            for url in candidate_urls[:2]:
                 try:
                     resp = await client.get(url)
                 except httpx.HTTPError:
@@ -328,63 +342,29 @@ async def _fetch_documents(reg_number: str, notice_url: str = "") -> list[dict]:
                     continue
                 if reg_number not in resp.text:
                     continue
-                # Извлекаем все ссылки вида <a href="...filestore...download...">имя файла</a>
-                for m in re.finditer(
-                    r'<a[^>]+href="(https?://[^"]*filestore[^"]+download[^"]+)"[^>]*>([\s\S]*?)</a>',
-                    resp.text,
-                ):
-                    file_url = m.group(1)
-                    name = re.sub(r"<[^>]+>", " ", m.group(2))
-                    name = html_module.unescape(name)
-                    name = re.sub(r"\s+", " ", name).strip()
-                    if not name or len(name) > 250:
-                        continue
-                    # Отбрасываем файлы электронной подписи и служебные xml
-                    lower = name.lower()
-                    if lower.endswith((".sig", ".p7s", ".sgn")):
-                        continue
-                    if file_url not in seen:
-                        seen[file_url] = {"name": name, "url": file_url}
+                soup = BeautifulSoup(resp.text, "lxml")
+                for a_tag in soup.find_all("a", href=True):
+                    href = a_tag["href"]
+                    if "filestore" in href and "download" in href:
+                        name = a_tag.get_text(strip=True)
+                        name = html_module.unescape(name)
+                        name = re.sub(r"\s+", " ", name).strip()
+                        if not name or len(name) > 250:
+                            continue
+                        lower = name.lower()
+                        if lower.endswith((".sig", ".p7s", ".sgn")):
+                            continue
+                        file_url = urljoin(PORTAL, href) if not href.startswith("http") else href
+                        if not file_url.startswith(PORTAL):
+                            continue
+                        if file_url not in seen:
+                            seen[file_url] = {"name": name, "url": file_url}
                 if seen:
-                    break  # успешно нашли на этой странице
+                    break
     except httpx.HTTPError:
         return []
 
     return list(seen.values())[:50]
-
-
-async def _resolve_customer_inn(customer_reg_number: str = "") -> str:
-    """Получает ИНН заказчика по его СПЗ (organizationCode).
-    Открываем страницу профиля организации в ЕИС и достаём ИНН из блока
-    "Регистрационные данные".
-    """
-    if not customer_reg_number or not customer_reg_number.isdigit():
-        return ""
-
-    headers = {"User-Agent": USER_AGENT, "Accept": "text/html"}
-    url = f"{PORTAL}/epz/organization/view/info.html?organizationCode={customer_reg_number}"
-    try:
-        async with httpx.AsyncClient(
-            timeout=TIMEOUT, headers=headers, follow_redirects=True, verify=False
-        ) as client:
-            resp = await client.get(url)
-            if resp.status_code != 200:
-                return ""
-            # Ищем «ИНН» поблизости от 10–12-значного числа
-            m = re.search(
-                r'ИНН\s*</(?:div|span)>\s*<(?:div|span)[^>]*>\s*(\d{10,12})',
-                resp.text,
-            )
-            if m:
-                return m.group(1)
-            m = re.search(r'ИНН[\s\S]{0,200}?(\d{10,12})', resp.text)
-            if m:
-                return m.group(1)
-    except httpx.HTTPError:
-        return ""
-    return ""
-
-
 
 
 async def fetch_notice(reg_number: str) -> dict:
@@ -394,67 +374,44 @@ async def fetch_notice(reg_number: str) -> dict:
             "Номер извещения должен содержать только цифры (обычно 19 для 44-ФЗ или 11 для 223-ФЗ)."
         )
 
-    errors = []
-    data: dict | None = None
+    cached = cache.get(f"notice:{reg_number}")
+    if cached is not None:
+        return cached
 
-    # 1) clearspending
-    try:
-        data = await _from_clearspending(reg_number)
-    except Exception as exc:  # noqa: BLE001
-        errors.append(f"clearspending: {exc}")
+    cs_task = asyncio.create_task(_safe(_from_clearspending, reg_number))
+    zk_task = asyncio.create_task(_safe(_from_zakupki_html, reg_number))
 
-    # 2) zakupki.gov.ru HTML
+    data = None
+    for coro in asyncio.as_completed([cs_task, zk_task]):
+        result = await coro
+        if result:
+            data = result
+            break
+
     if not data:
-        try:
-            data = await _from_zakupki_html(reg_number)
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"zakupki.gov.ru: {exc}")
+        results = await asyncio.gather(cs_task, zk_task, return_exceptions=True)
+        for r in results:
+            if isinstance(r, dict):
+                data = r
+                break
 
     if not data:
         raise NoticeFetchError(
-            "Не удалось получить данные ни из одного источника. "
-            + (" | ".join(errors) if errors else "Закупка с таким номером не найдена.")
+            "Не удалось получить данные. Проверьте номер извещения и попробуйте позже."
         )
 
-    # Добираем ИНН заказчика, если его нет (карточка извещения его не содержит)
-    if not data.get("customer_inn"):
-        try:
-            inn = await _resolve_customer_inn(
-                data.get("customer_reg_number", "")
-            )
-            if inn:
-                data["customer_inn"] = inn
-        except Exception:  # noqa: BLE001
-            pass
+    if not data.get("attachments"):
+        docs = await _safe(_fetch_documents, reg_number, data.get("raw_url", ""))
+        if docs:
+            data["attachments"] = docs
 
-    # Подтягиваем полный список документов со страницы /documents.html
-    try:
-        full_docs = await _fetch_documents(
-            reg_number, data.get("raw_url", "")
-        )
-        if full_docs:
-            # Объединяем с уже имеющимися, дедублируем по URL
-            existing_urls = {a.get("url") for a in data.get("attachments", [])}
-            merged = list(data.get("attachments", []))
-            for doc in full_docs:
-                if doc["url"] not in existing_urls:
-                    merged.append(doc)
-                    existing_urls.add(doc["url"])
-            data["attachments"] = merged[:50]
-    except Exception:  # noqa: BLE001
-        pass
-
+    cache.set(f"notice:{reg_number}", data, ttl=CACHE_TTL)
     return data
 
 
-async def fetch_attachment_text(url: str, max_bytes: int = 10 * 1024 * 1024) -> tuple[str, bytes]:
-    """Скачивает приложение (PDF/DOCX) с zakupki.gov.ru."""
-    headers = {"User-Agent": USER_AGENT}
-    async with httpx.AsyncClient(timeout=TIMEOUT, headers=headers, follow_redirects=True) as client:
-        resp = await client.get(url)
-        resp.raise_for_status()
-        # имя файла из заголовка Content-Disposition
-        cd = resp.headers.get("content-disposition", "")
-        name_match = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?', cd)
-        filename = name_match.group(1) if name_match else "document"
-        return filename, resp.content[:max_bytes]
+async def _safe(fn, *args, **kwargs):
+    try:
+        return await fn(*args, **kwargs)
+    except Exception as exc:
+        log.debug("%s: %s", fn.__name__, exc)
+        return None

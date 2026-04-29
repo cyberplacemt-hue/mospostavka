@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Pipeline — МосПоставка помогатор{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">📋 Pipeline извещений</h1>
+<p class="text-slate-600 mb-6 text-sm">
+  Управление списком извещений: добавление, AI-анализ, расчёт маржи, отслеживание статуса.
+</p>
+
+<div class="card mb-6">
+  <h3 class="font-bold mb-3">Добавить извещение</h3>
+  <form hx-post="/pipeline/add" hx-target="#pipeline-list" hx-indicator="#sp">
+    <div class="flex gap-3 items-end">
+      <div class="flex-1">
+        <label class="label" for="reg_number">Номер извещения</label>
+        <input class="input font-mono" name="reg_number" id="reg_number"
+               pattern="\d{9,25}" required placeholder="0173100009725000123">
+      </div>
+      <button class="btn" type="submit">Добавить</button>
+    </div>
+    <span id="sp" class="htmx-indicator text-sm text-slate-500">⏳ Загружаем данные извещения...</span>
+  </form>
+</div>
+
+{% if counts %}
+<div class="flex flex-wrap gap-2 mb-4">
+  {% for s, label in [("new", "🆕 Новые"), ("analyzing", "🔍 Анализ"), ("ai_done", "🧠 AI готов"), ("calculating", "📊 Расчёт"), ("done", "✅ Готово"), ("error", "❌ Ошибка")] %}
+  <span class="px-3 py-1 rounded-full text-sm bg-slate-100 dark:bg-slate-700">
+    {{ label }}: <b>{{ counts.get(s, 0) }}</b>
+  </span>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div id="pipeline-list">
+  {% include "pipeline_dropdown.html" %}
+</div>
+{% endblock %}

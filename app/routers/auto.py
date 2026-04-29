@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 import re
 import zipfile
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -18,7 +20,15 @@ from fastapi.templating import Jinja2Templates
 from app.services import ausn, document_parser, groq_ai, notice_fetcher
 
 router = APIRouter()
-templates = Jinja2Templates(directory="app/templates")
+TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+log = logging.getLogger(__name__)
+
+MAX_ZIP_BYTES = 200 * 1024 * 1024
+
+
+def _is_allowed_url(url: str) -> bool:
+    return url.startswith("https://zakupki.gov.ru") or url.startswith("https://lk.zakupki.gov.ru")
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -33,10 +43,12 @@ async def lookup(
     cost: str = Form("0"),
     logistics: str = Form("0"),
     other_expenses: str = Form("0"),
-    regime: str = Form("income"),
+    regime: str = Form("ausn_income"),
     target_profit: str = Form("0"),
     discount_pct: str = Form("5"),
     ai_analyze: str = Form(""),
+    has_employees: str = Form(""),
+    entity: str = Form("ip"),
 ):
     notice = None
     error = None
@@ -45,19 +57,23 @@ async def lookup(
     break_even = None
     strategy = None
     ai_source = None
+    calc_error = None
 
-    # 1. Получаем карточку закупки
+    has_emp = has_employees in ("on", "true", "1", "yes")
+    if entity not in ("ip", "ooo"):
+        entity = "ip"
+
     try:
         notice = await notice_fetcher.fetch_notice(reg_number)
     except notice_fetcher.NoticeFetchError as exc:
         error = str(exc)
 
-    # 2. Калькулятор: подставляем НМЦК и снижение
     if notice and notice.get("nmck", 0) > 0:
         nmck = Decimal(str(notice["nmck"]))
         try:
             disc = Decimal(str(discount_pct or "5").replace(",", "."))
-        except Exception:  # noqa: BLE001
+        except Exception as exc:
+            log.warning("Невалидный discount_pct=%r: %s", discount_pct, exc)
             disc = Decimal("5")
         bid_price = (nmck * (Decimal("100") - disc) / Decimal("100")).quantize(Decimal("0.01"))
 
@@ -66,34 +82,59 @@ async def lookup(
             log_d = Decimal(str(logistics or "0").replace(",", "."))
             oth_d = Decimal(str(other_expenses or "0").replace(",", "."))
             target_d = Decimal(str(target_profit or "0").replace(",", "."))
-        except Exception:  # noqa: BLE001
+        except Exception as exc:
+            log.warning("Невалидные Decimal-параметры: %s", exc)
             cost_d = log_d = oth_d = target_d = Decimal("0")
+
+        bid_sec_pct = Decimal("1")
+        contract_sec_pct = Decimal("5")
+        if notice.get("bid_security_raw"):
+            m = re.search(r"([\d,.\s]+)\s*%?", notice["bid_security_raw"])
+            if m:
+                try:
+                    bid_sec_pct = Decimal(m.group(1).replace(",", ".").replace(" ", ""))
+                except Exception:
+                    pass
+        if notice.get("contract_security_raw"):
+            m = re.search(r"([\d,.\s]+)\s*%?", notice["contract_security_raw"])
+            if m:
+                try:
+                    contract_sec_pct = Decimal(m.group(1).replace(",", ".").replace(" ", ""))
+                except Exception:
+                    pass
 
         economics = ausn.TenderEconomics(
             revenue=bid_price,
             cost=cost_d,
             logistics=log_d,
             other_expenses=oth_d,
-            bid_security_pct=Decimal("1"),
-            contract_security_pct=Decimal("5"),
+            bid_security_pct=bid_sec_pct if bid_sec_pct is not None else Decimal("1"),
+            contract_security_pct=contract_sec_pct if contract_sec_pct is not None else Decimal("5"),
             nmck=nmck,
             regime=regime,
         )
-        break_even = ausn.break_even_price(cost_d, log_d, oth_d, regime, target_d)
-        strategy = ausn.auction_strategy(nmck, break_even)
+        try:
+            break_even = ausn.break_even_price(cost_d, log_d, oth_d, regime, target_d)
+            strategy = ausn.auction_strategy(nmck, break_even)
+        except Exception as exc:
+            log.warning("calc error: %s", exc)
+            break_even = None
+            calc_error = str(exc)
 
-    # 3. AI-разбор: если попросили и есть текст
     if notice and ai_analyze == "on":
         text_for_ai = _collect_text(notice)
-        # Пробуем дополнительно подкачать первое подходящее вложение
-        if notice.get("attachments"):
-            text_for_ai += "\n\n=== Документация ===\n" + await _download_first_doc(notice["attachments"])
         if text_for_ai.strip():
             try:
                 ai_result = await groq_ai.analyze_tz(text_for_ai)
                 ai_source = "groq" if not ai_result.get("_fallback") else "fallback"
             except groq_ai.GroqError as exc:
-                error = (error + " | " if error else "") + f"AI: {exc}"
+                log.warning("GroqError: %s — используем эвристику", exc)
+                ai_result = groq_ai.heuristic_fallback(text_for_ai)
+                ai_source = "fallback"
+            except groq_ai.AIError as exc:
+                log.warning("AIError: %s — используем эвристику", exc)
+                ai_result = groq_ai.heuristic_fallback(text_for_ai)
+                ai_source = "fallback"
 
     return templates.TemplateResponse(
         "auto_result.html",
@@ -108,6 +149,7 @@ async def lookup(
             "ai_result": ai_result,
             "ai_source": ai_source,
             "discount_pct": discount_pct,
+            "calc_error": calc_error,
         },
     )
 
@@ -141,7 +183,6 @@ def _safe_filename(name: str, default: str = "document") -> str:
 
 @router.get("/download-all")
 async def download_all(reg_number: str):
-    """Скачивает все документы извещения одним архивом .zip."""
     reg_number = reg_number.strip().replace(" ", "")
     if not reg_number.isdigit():
         raise HTTPException(400, "Номер извещения должен содержать только цифры")
@@ -164,12 +205,12 @@ async def download_all(reg_number: str):
 
     used_names: set[str] = set()
     buf = io.BytesIO()
+    total_bytes = 0
 
     async with httpx.AsyncClient(
-        timeout=60, headers=headers, follow_redirects=True, verify=False
+        timeout=60, headers=headers, follow_redirects=True
     ) as client:
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            # Пишем краткую сводку в реадми
             summary = [
                 f"Извещение: {notice.get('reg_number', reg_number)}",
                 f"Наименование: {notice.get('title', '')}",
@@ -187,12 +228,18 @@ async def download_all(reg_number: str):
                 name = att.get("name") or f"document_{idx}"
                 if not url:
                     continue
+                if not _is_allowed_url(url):
+                    summary.append(f"  [ПРОПУСК: внешний URL] {name}")
+                    continue
                 try:
                     resp = await client.get(url)
                     if resp.status_code != 200:
                         summary.append(f"  [ОШИБКА {resp.status_code}] {name}")
                         continue
-                    # Имя файла — берём из Content-Disposition, если есть
+                    total_bytes += len(resp.content)
+                    if total_bytes > MAX_ZIP_BYTES:
+                        summary.append(f"  [ПРЕВЫШЕН ЛИМИТ {MAX_ZIP_BYTES // 1024 // 1024} МБ] {name}")
+                        break
                     cd = resp.headers.get("content-disposition", "")
                     cd_name = ""
                     m = re.search(r"filename\*?=(?:UTF-8'')?\"?([^\";]+)\"?", cd)
@@ -200,7 +247,6 @@ async def download_all(reg_number: str):
                         from urllib.parse import unquote
                         cd_name = unquote(m.group(1))
                     final_name = _safe_filename(cd_name or name)
-                    # Дедублируем имена
                     base = final_name
                     counter = 2
                     while final_name in used_names:
@@ -214,7 +260,8 @@ async def download_all(reg_number: str):
                     zf.writestr(final_name, resp.content)
                     ok_count += 1
                     summary.append(f"  [OK] {final_name} ({len(resp.content) // 1024} КБ)")
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
+                    log.warning("download_all: не удалось скачать %s: %s", name, exc)
                     summary.append(f"  [ОШИБКА] {name}: {exc}")
 
             if ok_count == 0:
@@ -236,18 +283,8 @@ async def download_all(reg_number: str):
     )
 
 
-async def _download_first_doc(attachments: list[dict]) -> str:
-    """Скачивает первое приложение PDF/DOCX и извлекает текст. Тихо игнорирует ошибки."""
-    for att in attachments:
-        url = att.get("url", "")
-        name = att.get("name", "").lower()
-        if not (name.endswith(".pdf") or name.endswith(".docx")):
-            continue
-        try:
-            filename, blob = await asyncio.wait_for(
-                notice_fetcher.fetch_attachment_text(url), timeout=25
-            )
-            return document_parser.extract_text(filename, blob)[:18000]
-        except Exception:  # noqa: BLE001
-            continue
+def _parse_deadline_hhmm(deadline_raw: str) -> str:
+    m = re.search(r"(\d{2}:\d{2})", deadline_raw)
+    if m:
+        return m.group(1)
     return ""

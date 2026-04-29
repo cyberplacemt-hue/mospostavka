@@ -1,0 +1,62 @@
+{% if notices %}
+<div class="overflow-x-auto">
+  <table class="w-full text-sm border-collapse">
+    <thead>
+      <tr class="text-left border-b-2 border-slate-200">
+        <th class="py-2 px-2">№ извещения</th>
+        <th class="py-2 px-2">Название</th>
+        <th class="py-2 px-2 text-right">НМЦК</th>
+        <th class="py-2 px-2">Закон</th>
+        <th class="py-2 px-2">Статус</th>
+        <th class="py-2 px-2"></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for n in notices %}
+      <tr class="border-b border-slate-100 hover:bg-slate-50">
+        <td class="py-2 px-2 font-mono text-xs">{{ n.reg_number }}</td>
+        <td class="py-2 px-2 max-w-md truncate" title="{{ n.title or '' }}">{{ n.title or "—" }}</td>
+        <td class="py-2 px-2 text-right whitespace-nowrap">
+          {% if n.nmck %}{{ "{:,.2f}".format(n.nmck).replace(',', ' ') }} ₽{% else %}—{% endif %}
+        </td>
+        <td class="py-2 px-2 text-xs">{{ n.law or "—" }}</td>
+        <td class="py-2 px-2 text-xs">
+          {% if n.status == 'new' %}🆕 Новое
+          {% elif n.status == 'analyzing' %}🔍 Анализ
+          {% elif n.status == 'ai_done' %}🧠 AI готов
+          {% elif n.status == 'calculating' %}📊 Расчёт
+          {% elif n.status == 'done' %}✅ Готово
+          {% elif n.status == 'error' %}❌ Ошибка
+          {% else %}{{ n.status }}{% endif %}
+        </td>
+        <td class="py-2 px-2 text-xs space-x-1 whitespace-nowrap">
+          {% if n.status in ('new', 'error') %}
+          <form method="post" action="/pipeline/ai-analyze" style="display:inline"
+                hx-post="/pipeline/ai-analyze" hx-target="#pipeline-list">
+            <input type="hidden" name="reg_number" value="{{ n.reg_number }}">
+            <button class="text-teal-700 underline" type="submit">AI-разбор</button>
+          </form>
+          {% endif %}
+          {% if n.status == 'ai_done' %}
+          <form method="post" action="/pipeline/calc" style="display:inline"
+                hx-post="/pipeline/calc" hx-target="#pipeline-list">
+            <input type="hidden" name="reg_number" value="{{ n.reg_number }}">
+            <button class="text-teal-700 underline" type="submit">Расчёт</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/pipeline/delete" style="display:inline"
+                hx-post="/pipeline/delete" hx-target="#pipeline-list">
+            <input type="hidden" name="reg_number" value="{{ n.reg_number }}">
+            <button class="text-red-600 underline" type="submit">Удалить</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card text-center text-slate-500">
+  Список извещений пуст. Добавьте номер извещения выше.
+</div>
+{% endif %}

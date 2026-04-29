@@ -8,7 +8,9 @@ Free-tier лимит: 30 RPM, 1000 запросов/день на Llama 3.3 70B 
 """
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 import re
 from typing import Any
@@ -17,7 +19,7 @@ import httpx
 
 GROQ_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com").rstrip("/") + "/openai/v1/chat/completions"
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
-TIMEOUT = 60.0
+TIMEOUT = 120.0
 
 SYSTEM_PROMPT = """Ты — эксперт по госзакупкам в РФ (44-ФЗ и 223-ФЗ).
 Специализация пользователя — поставки медицинского оборудования (аптечки, медицинские
@@ -68,12 +70,21 @@ USER_TEMPLATE = """Проанализируй следующий текст ТЗ
 ---"""
 
 
+log = logging.getLogger(__name__)
+
+
 class GroqError(RuntimeError):
     pass
 
 
-def _heuristic_fallback(text: str) -> dict[str, Any]:
-    """Очень базовая эвристика, если ключа нет."""
+class AIError(RuntimeError):
+    pass
+
+
+_token_lock = asyncio.Lock()
+
+
+def heuristic_fallback(text: str) -> dict[str, Any]:
     lower = text.lower()
     risks = []
     if "лиценз" in lower:
@@ -83,7 +94,7 @@ def _heuristic_fallback(text: str) -> dict[str, Any]:
             "description": "В тексте упомянута лицензия — проверьте, есть ли у вас.",
             "recommendation": "Запросить копию выписки из реестра лицензий или отказаться от участия.",
         })
-    if "регистрационное удостоверение" in lower or "ру " in lower or "росздравнадзор" in lower:
+    if "регистрационное удостоверение" in lower or re.search(r'\bру\b', lower) or "росздравнадзор" in lower:
         risks.append({
             "level": "high",
             "title": "Регистрационное удостоверение Росздравнадзора",
@@ -109,14 +120,19 @@ def _heuristic_fallback(text: str) -> dict[str, Any]:
             "description": "Получите бесплатный ключ Groq и задайте переменную окружения GROQ_API_KEY.",
             "recommendation": "https://console.groq.com/keys",
         }],
-        "checks": {},
+        "checks": {
+            "needs_license": None,
+            "needs_registry_rf": None,
+            "needs_experience": None,
+            "experience_details": "",
+            "needs_smp": None,
+        },
         "draft_offer": "",
         "_fallback": True,
     }
 
 
 def _extract_json(content: str) -> dict[str, Any]:
-    """LLM может обернуть JSON в ``` или добавить текст. Вытащим первый JSON-объект."""
     content = content.strip()
     if content.startswith("```"):
         content = re.sub(r"^```[a-zA-Z]*\n", "", content)
@@ -126,16 +142,27 @@ def _extract_json(content: str) -> dict[str, Any]:
     except json.JSONDecodeError:
         match = re.search(r"\{.*\}", content, re.DOTALL)
         if match:
-            return json.loads(match.group(0))
-        raise
+            try:
+                return json.loads(match.group(0))
+            except json.JSONDecodeError:
+                raise AIError(f"Не удалось распарсить JSON от AI: {match.group(0)[:200]}")
+        raise AIError("AI вернул ответ без JSON")
+
+
+def update_keys(api_key: str | None = None, base_url: str | None = None) -> None:
+    global GROQ_URL
+    if base_url:
+        GROQ_URL = base_url.rstrip("/") + "/openai/v1/chat/completions"
+    if api_key:
+        os.environ["GROQ_API_KEY"] = api_key
 
 
 async def analyze_tz(text: str, *, model: str = DEFAULT_MODEL) -> dict[str, Any]:
-    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    async with _token_lock:
+        api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
-        return _heuristic_fallback(text)
+        return heuristic_fallback(text)
 
-    # Чтобы вписаться в free-tier токенов — ограничим вход
     snippet = text[:24000]
     body = {
         "model": model,
@@ -151,13 +178,31 @@ async def analyze_tz(text: str, *, model: str = DEFAULT_MODEL) -> dict[str, Any]
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
     }
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-        resp = await client.post(GROQ_URL, json=body, headers=headers)
+    last_exc = None
+    for attempt in range(3):
+        try:
+            async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+                resp = await client.post(GROQ_URL, json=body, headers=headers)
+        except httpx.ReadError as exc:
+            log.warning("Groq: ReadError (попытка %d/3) — %s", attempt + 1, exc)
+            last_exc = exc
+            continue
+        except httpx.HTTPError as exc:
+            log.warning("Groq: сетевая ошибка — %s (fallback)", exc)
+            return heuristic_fallback(text)
         if resp.status_code != 200:
-            raise GroqError(f"Groq API {resp.status_code}: {resp.text[:300]}")
-        data = resp.json()
+            log.warning("Groq API %s: %s (fallback)", resp.status_code, resp.text[:300])
+            return heuristic_fallback(text)
+        try:
+            data = resp.json()
+        except Exception as exc:
+            log.warning("Groq: не удалось распарсить ответ: %s (fallback)", exc)
+            return heuristic_fallback(text)
         try:
             content = data["choices"][0]["message"]["content"]
         except (KeyError, IndexError) as exc:
-            raise GroqError(f"Неожиданный ответ Groq: {data}") from exc
-    return _extract_json(content)
+            log.warning("Неожиданный ответ Groq: %s (fallback)", data)
+            return heuristic_fallback(text)
+        return _extract_json(content)
+    log.warning("Groq недоступен после 3 попыток: %s (fallback)", last_exc)
+    return heuristic_fallback(text)

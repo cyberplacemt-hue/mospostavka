@@ -38,15 +38,32 @@
         <input class="input" name="other_expenses" type="number" step="0.01" placeholder="0">
       </div>
       <div>
-        <label class="label" for="regime">Режим АУСН</label>
+        <label class="label" for="regime">Режим налогообложения</label>
         <select class="input" name="regime" id="regime">
-          <option value="income">«Доходы» — 8%</option>
-          <option value="income_minus_expenses">«Доходы−Расходы» — 20%</option>
+          <option value="ausn_income">АУСН «Доходы» — 8%</option>
+          <option value="ausn_dr">АУСН «Доходы−Расходы» — 20%</option>
+          <option value="usn_income">УСН «Доходы» — 6%</option>
+          <option value="usn_dr">УСН «Доходы−Расходы» — 15%</option>
+          <option value="osno">ОСНО (НДФЛ + НДС)</option>
+          <option value="psn">ПСН (Патент)</option>
         </select>
       </div>
       <div>
         <label class="label" for="target_profit">Мин. прибыль, ₽</label>
         <input class="input" name="target_profit" type="number" step="0.01" value="0">
+      </div>
+      <div>
+        <label class="label" for="entity">Форма</label>
+        <select class="input" name="entity" id="entity">
+          <option value="ip">ИП</option>
+          <option value="ooo">ООО</option>
+        </select>
+      </div>
+      <div>
+        <label class="flex items-center gap-2 text-sm mt-6">
+          <input type="checkbox" name="has_employees" value="on">
+          Есть сотрудники
+        </label>
       </div>
     </div>
   </details>
@@ -67,4 +84,14 @@
 </div>
 
 <div id="result" class="mt-6"></div>
+<script>
+(function(){
+  var p = new URLSearchParams(window.location.search);
+  var reg = p.get('reg_number');
+  if (reg) {
+    var el = document.getElementById('reg_number');
+    if (el) { el.value = reg; el.form.dispatchEvent(new Event('submit', {cancelable:true})); }
+  }
+})();
+</script>
 {% endblock %}

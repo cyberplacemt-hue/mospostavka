@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import io
+import logging
 
 from docx import Document
 from pypdf import PdfReader
+
+log = logging.getLogger(__name__)
 
 
 def extract_text(filename: str, blob: bytes) -> str:
@@ -24,7 +27,8 @@ def _from_pdf(blob: bytes) -> str:
     for page in reader.pages:
         try:
             parts.append(page.extract_text() or "")
-        except Exception:
+        except Exception as exc:
+            log.debug("pypdf: пропуск страницы: %s", exc)
             continue
     return "\n".join(parts).strip()
 

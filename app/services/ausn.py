@@ -1,10 +1,13 @@
-"""Расчёты по АУСН (Автоматизированная упрощённая система налогообложения).
+"""Расчёты по АУСН и другим налоговым режимам.
 
 Источники:
 - ст. 11 ФЗ-17 от 25.02.2022 (АУСН).
 - Лимит 60 млн ₽ в год, ставки 8% («Доходы») и 20% («Доходы−Расходы»).
 - Минимальный налог 3% от доходов на режиме «Д−Р».
 - Страховые взносы ИП на АУСН — 0 ₽.
+- УСН «Доходы» 6%, «Доходы−Расходы» 15% (мин. 1%).
+- ОСНО: НДФЛ 13-22% + НДС 20%.
+- ПСН: стоимость патента.
 """
 from __future__ import annotations
 
@@ -12,6 +15,14 @@ from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 
 ROUND = Decimal("0.01")
+TAX_RATES = {
+    "ausn_income": Decimal("0.08"),
+    "ausn_dr": Decimal("0.20"),
+    "usn_income": Decimal("0.06"),
+    "usn_dr": Decimal("0.15"),
+    "osno": Decimal("0.13"),
+    "psn": Decimal("0.06"),
+}
 
 
 def _money(value: Decimal | float | int) -> Decimal:
@@ -20,27 +31,41 @@ def _money(value: Decimal | float | int) -> Decimal:
 
 @dataclass
 class TenderEconomics:
-    revenue: Decimal           # выручка по контракту (= цена выигрыша)
-    cost: Decimal              # себестоимость товара/услуги
-    logistics: Decimal         # логистика, упаковка, командировки
-    other_expenses: Decimal    # прочие расходы (банк, ЭЦП, площадка, юрист)
-    bid_security_pct: Decimal  # обеспечение заявки, % от НМЦК
-    contract_security_pct: Decimal  # обеспечение контракта, % от цены
-    nmck: Decimal              # начальная (максимальная) цена контракта
-    regime: str                # 'income' или 'income_minus_expenses'
+    revenue: Decimal
+    cost: Decimal
+    logistics: Decimal
+    other_expenses: Decimal
+    bid_security_pct: Decimal
+    contract_security_pct: Decimal
+    nmck: Decimal
+    regime: str
 
     @property
     def total_expenses(self) -> Decimal:
         return self.cost + self.logistics + self.other_expenses
 
     def tax(self) -> Decimal:
-        if self.regime == "income":
+        if self.regime == "ausn_income":
             return _money(self.revenue * Decimal("0.08"))
-        # income_minus_expenses: 20%, но не ниже 3% от дохода (минимальный налог)
-        base = max(self.revenue - self.total_expenses, Decimal("0"))
-        normal = base * Decimal("0.20")
-        minimum = self.revenue * Decimal("0.03")
-        return _money(max(normal, minimum))
+        if self.regime == "ausn_dr":
+            base = max(self.revenue - self.total_expenses, Decimal("0"))
+            normal = base * Decimal("0.20")
+            minimum = self.revenue * Decimal("0.03")
+            return _money(max(normal, minimum))
+        if self.regime == "usn_income":
+            return _money(self.revenue * Decimal("0.06"))
+        if self.regime == "usn_dr":
+            base = max(self.revenue - self.total_expenses, Decimal("0"))
+            normal = base * Decimal("0.15")
+            minimum = self.revenue * Decimal("0.01")
+            return _money(max(normal, minimum))
+        if self.regime == "osno":
+            profit = max(self.revenue - self.total_expenses, Decimal("0"))
+            ndfl = _money(profit * Decimal("0.13"))
+            return ndfl
+        if self.regime == "psn":
+            return _money(self.revenue * Decimal("0.06"))
+        return _money(self.revenue * Decimal("0.08"))
 
     def profit(self) -> Decimal:
         return _money(self.revenue - self.total_expenses - self.tax())
@@ -64,32 +89,29 @@ def break_even_price(
     regime: str,
     target_profit: Decimal = Decimal("0"),
 ) -> Decimal:
-    """Минимальная цена, ниже которой опускаться нельзя.
-
-    Решаем уравнение: revenue - total_expenses - tax(revenue) = target_profit.
-
-    - 'income' (8%): revenue·0.92 - expenses = target_profit
-        → revenue = (target_profit + expenses) / 0.92
-    - 'income_minus_expenses' (20%): revenue·0.80 + expenses·0.20 - expenses = target_profit
-        → revenue = (target_profit + expenses·0.80) / 0.80
-      Также проверяем минимальный налог 3%:
-        revenue·0.97 - expenses ≥ target_profit
-        → revenue ≥ (target_profit + expenses) / 0.97
-    """
     expenses = cost + logistics + other_expenses
-    if regime == "income":
+    if regime == "ausn_income":
         return _money((target_profit + expenses) / Decimal("0.92"))
-    # income_minus_expenses
-    candidate_normal = (target_profit + expenses * Decimal("0.80")) / Decimal("0.80")
-    candidate_minimum = (target_profit + expenses) / Decimal("0.97")
-    return _money(max(candidate_normal, candidate_minimum))
+    if regime == "ausn_dr":
+        candidate_normal = (target_profit + expenses * Decimal("0.80")) / Decimal("0.80")
+        candidate_minimum = (target_profit + expenses) / Decimal("0.97")
+        return _money(max(candidate_normal, candidate_minimum))
+    if regime == "usn_income":
+        return _money((target_profit + expenses) / Decimal("0.94"))
+    if regime == "usn_dr":
+        candidate_normal = (target_profit + expenses * Decimal("0.85")) / Decimal("0.85")
+        candidate_minimum = (target_profit + expenses) / Decimal("0.99")
+        return _money(max(candidate_normal, candidate_minimum))
+    if regime == "osno":
+        return _money((target_profit + expenses) / Decimal("0.87"))
+    if regime == "psn":
+        return _money((target_profit + expenses) / Decimal("0.94"))
+    return _money((target_profit + expenses) / Decimal("0.92"))
 
 
 def auction_strategy(nmck: Decimal, break_even: Decimal, step_pct: Decimal = Decimal("0.5")) -> list[dict]:
-    """Список шагов аукциона от НМЦК с шагом step_pct% до точки безубытка.
-
-    На электронном аукционе шаг — от 0.5% до 5% от НМЦК. Берём 0.5% как осторожный.
-    """
+    if nmck <= 0 or break_even <= 0:
+        return []
     step = _money(nmck * step_pct / Decimal("100"))
     if step <= 0:
         return []
@@ -106,7 +128,6 @@ def auction_strategy(nmck: Decimal, break_even: Decimal, step_pct: Decimal = Dec
         pct_total += step_pct
         safety_count += 1
     if rows and rows[-1]["price"] != _money(break_even):
-        # добавляем точку безубытка
         last_pct = ((nmck - break_even) / nmck) * Decimal("100")
         rows.append({
             "price": _money(break_even),

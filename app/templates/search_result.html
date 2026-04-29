@@ -1,0 +1,65 @@
+{% if result.results %}
+<script>
+function goAuto(reg) {
+  window.location.href = '/auto/?reg_number=' + encodeURIComponent(reg);
+}
+</script>
+<p class="text-sm text-slate-600 mb-3">
+  Найдено <b>{{ result.total }}</b> закупок по запросу «{{ result.query }}»
+</p>
+
+<div class="overflow-x-auto">
+  <table class="w-full text-sm border-collapse">
+    <thead>
+      <tr class="text-left border-b-2 border-slate-200">
+        <th class="py-2 px-2">№ извещения</th>
+        <th class="py-2 px-2">Объект закупки</th>
+        <th class="py-2 px-2 text-right">НМЦК</th>
+        <th class="py-2 px-2">Заказчик</th>
+        <th class="py-2 px-2">Закон / тип</th>
+        <th class="py-2 px-2">Статус</th>
+        <th class="py-2 px-2">Срок подачи</th>
+        <th class="py-2 px-2"></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in result.results %}
+      <tr class="border-b border-slate-100 hover:bg-slate-50">
+        <td class="py-2 px-2 font-mono text-xs">
+          {% if item.url %}
+            <a href="{{ item.url }}" target="_blank" class="text-blue-700 underline">{{ item.reg_number }}</a>
+          {% else %}
+            {{ item.reg_number }}
+          {% endif %}
+        </td>
+        <td class="py-2 px-2 max-w-md">{{ item.title }}</td>
+        <td class="py-2 px-2 text-right whitespace-nowrap">
+          {% if item.price > 0 %}
+            {{ "%.2f"|format(item.price) }} ₽
+          {% else %}
+            —
+          {% endif %}
+        </td>
+        <td class="py-2 px-2 max-w-xs truncate" title="{{ item.customer }}">{{ item.customer }}</td>
+        <td class="py-2 px-2 text-xs">{{ item.law }}</td>
+        <td class="py-2 px-2 text-xs">{{ item.status }}</td>
+        <td class="py-2 px-2 text-xs whitespace-nowrap">{{ item.deadline or item.date or "—" }}</td>
+        <td class="py-2 px-2">
+          <button onclick="goAuto('{{ item.reg_number }}')"
+                  class="text-teal-700 underline text-xs cursor-pointer bg-transparent border-0 p-0">Разобрать →</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card text-center text-slate-500">
+  {% if result.query %}
+    По запросу «{{ result.query }}» закупок не найдено.
+    Попробуйте другие ключевые слова.
+  {% else %}
+    Введите ключевые слова для поиска.
+  {% endif %}
+</div>
+{% endif %}
