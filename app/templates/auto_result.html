@@ -127,6 +127,13 @@
       </div>
     </div>
 
+    {% if notice.nmck and notice.nmck < 200000 %}
+    <div class="mt-4 p-3 rounded text-sm border-l-4 border-amber-500 bg-amber-50 text-amber-800">
+      <b>Внимание:</b> НМЦК ниже 200 000 ₽. Фиксированные страховые взносы ИП в 2026 году — <b>53 388 ₽/год</b> (ОПС + ОМС).
+      Если это единственная закупка в году, взносы «съедят» значительную часть прибыли. Учитывайте при планировании.
+    </div>
+    {% endif %}
+
     {% if strategy %}
     <details class="mt-4">
       <summary class="cursor-pointer text-sm font-semibold text-teal-700">
@@ -157,7 +164,24 @@
   <div class="card">
     <h3 class="font-bold text-lg mb-3"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a8 8 0 0 0-8 8c0 3.4 2 6.1 5 7.4V20h6v-2.6c3-1.3 5-4 5-7.4a8 8 0 0 0-8-8z"/><line x1="9" y1="22" x2="15" y2="22"/></svg> AI-разбор</h3>
     {% if ai_result.get('_fallback') %}
-    <div class="text-xs text-amber-700 mb-2"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> Эвристический режим (нет GROQ_API_KEY).</div>
+    <div class="text-xs text-amber-700 mb-2"><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> Эвристический режим (AI-ключ не настроен или недоступен).</div>
+    {% endif %}
+    {% if ai_result.verdict %}
+    <div class="mb-3 flex items-center gap-2 flex-wrap">
+      <span class="px-3 py-1 rounded-full text-sm font-bold
+        {% if ai_result.verdict == 'green' %}bg-emerald-100 text-emerald-700
+        {% elif ai_result.verdict == 'yellow' %}bg-amber-100 text-amber-700
+        {% elif ai_result.verdict == 'red' %}bg-red-100 text-red-700
+        {% else %}bg-slate-100 text-slate-700{% endif %}">
+        {% if ai_result.verdict == 'green' %}Подаём
+        {% elif ai_result.verdict == 'yellow' %}Внимание
+        {% elif ai_result.verdict == 'red' %}Отказ
+        {% else %}{{ ai_result.verdict }}{% endif %}
+      </span>
+      {% if ai_result.verdict_reason %}
+      <span class="text-sm" style="color: var(--text-secondary);">{{ ai_result.verdict_reason }}</span>
+      {% endif %}
+    </div>
     {% endif %}
     {% if ai_result.summary %}
     <p class="mb-3" style="color: var(--text-secondary)">{{ ai_result.summary }}</p>

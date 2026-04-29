@@ -26,7 +26,40 @@
         <div class="text-sm mt-1"><b>{{ "{:,.2f}".format(n.nmck).replace(',', ' ') }} &#8381;</b></div>
         {% endif %}
         {% if n.notes %}
-        <div class="text-xs mt-2 p-2 rounded whitespace-pre-line" style="background: var(--surface-2); color: var(--text-secondary);">{{ n.notes }}</div>
+        {% set lines = n.notes.split('\n') %}
+        <div class="mt-2 space-y-1">
+          {% for line in lines %}
+            {% if line.startswith('Вердикт:') %}
+            <div class="flex items-center gap-2">
+              {% set v = line.replace('Вердикт: ', '') %}
+              <span class="px-2 py-0.5 rounded text-xs font-bold
+                {% if v == 'Подаю' %}bg-emerald-100 text-emerald-700
+                {% elif v == 'Внимание' %}bg-amber-100 text-amber-700
+                {% elif v == 'Отказ' %}bg-red-100 text-red-700
+                {% else %}bg-slate-100 text-slate-700{% endif %}">
+                {{ v }}
+              </span>
+            </div>
+            {% elif line.startswith('Причина:') %}
+            <div class="text-xs" style="color: var(--text-muted);">{{ line.replace('Причина: ', '') }}</div>
+            {% elif line.startswith('Кратко:') %}
+            <div class="text-xs" style="color: var(--text-secondary);">{{ line.replace('Кратко: ', '') }}</div>
+            {% elif line.startswith('Риск [') %}
+            {% set level = line.split('[')[1].split(']')[0] %}
+            <div class="text-xs flex items-center gap-1.5">
+              <span class="dot dot-{{ level }}"></span>
+              <span>{{ line.split(']: ')[1] }}</span>
+            </div>
+            {% elif line.startswith('Требование:') or line.startswith('Документ:') %}
+            <div class="text-xs flex items-center gap-1.5" style="color: var(--text-secondary);">
+              <span class="dot dot-gray"></span>
+              <span>{{ line.split(': ')[1] }}</span>
+            </div>
+            {% elif line %}
+            <div class="text-xs" style="color: var(--text-muted);">{{ line }}</div>
+            {% endif %}
+          {% endfor %}
+        </div>
         {% endif %}
       </div>
       <div class="flex gap-2 flex-shrink-0 flex-wrap">
