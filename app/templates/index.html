@@ -64,11 +64,19 @@
     Без ключа AI работает в режиме эвристики.
   </p>
 
+  {% if gigachat_auth_key %}
+  <p class="text-sm mb-3" style="color: var(--success);">
+    Ключ установлен: <code class="font-mono">{{ gigachat_auth_key }}</code>
+  </p>
+  {% else %}
+  <p class="text-sm mb-3" style="color: var(--danger);">Ключ не задан — AI-разбор ограничен. Введите ключ ниже.</p>
+  {% endif %}
+
   <form id="keys-form" class="space-y-4">
     <div>
       <label class="label" for="gigachat_auth_key">Ключ GigaChat API</label>
       <input class="input font-mono text-sm" id="gigachat_auth_key" type="password"
-             placeholder="{{ gigachat_auth_key or 'Скопируйте ключ из личного кабинета и вставьте сюда' }}">
+             placeholder="Скопируйте ключ из личного кабинета и вставьте сюда">
       <p class="text-xs mt-1" style="color: var(--text-muted);">Готовый ключ из раздела «Авторизационные данные» в личном кабинете GigaChat API.</p>
     </div>
 

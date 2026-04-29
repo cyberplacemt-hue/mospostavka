@@ -1,4 +1,4 @@
-﻿"""Pipeline: управление списком извещений и их статусами."""
+﻿"""Мои тендеры: управление списком извещений и их статусами."""
 from __future__ import annotations
 
 import asyncio
@@ -16,6 +16,39 @@ router = APIRouter()
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 log = logging.getLogger(__name__)
+
+
+def _format_ai_result(data: dict) -> str:
+    if not isinstance(data, dict):
+        return str(data)
+    lines = []
+    verdict = data.get("verdict", "")
+    reason = data.get("verdict_reason", "")
+    if verdict:
+        label = {"green": "Подаю", "yellow": "Внимание", "red": "Отказ"}.get(verdict, verdict)
+        lines.append(f"Вердикт: {label}")
+    if reason:
+        lines.append(f"Причина: {reason}")
+    if data.get("summary"):
+        lines.append(f"Кратко: {data['summary']}")
+    if data.get("object"):
+        lines.append(f"Объект: {data['object']}")
+    ip = data.get("ip_suitability")
+    if isinstance(ip, dict) and ip.get("reason"):
+        lines.append(f"ИП: {ip['reason']}")
+    for r in data.get("risks", []):
+        level = r.get("level", "")
+        title = r.get("title", "")
+        lines.append(f"Риск [{level}]: {title}")
+    for req in data.get("key_requirements", []):
+        lines.append(f"Требование: {req}")
+    for doc in data.get("documents_needed", []):
+        lines.append(f"Документ: {doc}")
+    if data.get("draft_offer"):
+        lines.append(f"Предложение: {data['draft_offer']}")
+    if not lines:
+        return str(data)
+    return "\n".join(lines)
 
 _ALLOWED_KEYS = {
     "reg_number", "title", "customer_name", "customer_inn",
@@ -132,8 +165,9 @@ async def ai_analyze(
         if tender.get("notes"):
             text += f"\n{tender['notes']}"
         ai_result = await groq_ai.analyze_tz(text)
+        notes_text = _format_ai_result(ai_result)
         await asyncio.to_thread(
-            db.update_tender_economics, tender["id"], notes=ai_result
+            db.update_tender_economics, tender["id"], notes=notes_text
         )
         await asyncio.to_thread(db.update_tender_status, tender["id"], "Решение: подаю")
     except Exception as exc:

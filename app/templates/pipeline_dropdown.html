@@ -25,6 +25,9 @@
         {% if n.nmck %}
         <div class="text-sm mt-1"><b>{{ "{:,.2f}".format(n.nmck).replace(',', ' ') }} &#8381;</b></div>
         {% endif %}
+        {% if n.notes %}
+        <div class="text-xs mt-2 p-2 rounded whitespace-pre-line" style="background: var(--surface-2); color: var(--text-secondary);">{{ n.notes }}</div>
+        {% endif %}
       </div>
       <div class="flex gap-2 flex-shrink-0 flex-wrap">
         {% if n.status in ('Найдена', 'Отказ') %}
