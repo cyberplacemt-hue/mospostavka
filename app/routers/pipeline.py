@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from pathlib import Path
 
@@ -50,6 +51,54 @@ def _format_ai_result(data: dict) -> str:
         return str(data)
     return "\n".join(lines)
 
+
+def _risk_score(data: dict) -> int:
+    if not isinstance(data, dict):
+        return 0
+    score = 0
+    verdict = data.get("verdict", "")
+    if verdict == "red":
+        score += 50
+    elif verdict == "yellow":
+        score += 20
+    risks = data.get("risks", [])
+    for r in risks:
+        level = r.get("level", "")
+        if level == "high":
+            score += 15
+        elif level == "medium":
+            score += 8
+        elif level == "low":
+            score += 3
+    checks = data.get("checks", {})
+    if checks.get("needs_license"):
+        score += 10
+    if checks.get("needs_registry_rf"):
+        score += 8
+    if checks.get("needs_experience"):
+        score += 5
+    if checks.get("needs_smp"):
+        score += 5
+    ip = data.get("ip_suitability", {})
+    if not ip.get("suitable", True):
+        score += 30
+    return min(score, 100)
+
+
+_TRANSITIONS: dict[str, list[str]] = {
+    "Найдена": ["Анализ", "Отказ"],
+    "Анализ": ["Решение: подаю", "Отказ"],
+    "Решение: подаю": ["Заявка готовится", "Отказ"],
+    "Заявка готовится": ["Заявка подана", "Отказ"],
+    "Заявка подана": ["Ожидание итогов", "Отказ"],
+    "Ожидание итогов": ["Выиграл", "Проиграл"],
+    "Выиграл": ["Исполнение"],
+    "Исполнение": ["Завершено"],
+    "Проиграл": ["Найдена"],
+    "Завершено": [],
+    "Отказ": ["Найдена"],
+}
+
 _ALLOWED_KEYS = {
     "reg_number", "title", "customer_name", "customer_inn",
     "nmck", "law", "status", "year",
@@ -97,6 +146,7 @@ async def page(request: Request):
             "statuses": db.STATUS_ORDER,
             "status_labels": _STATUS_LABELS,
             "status_colors": _STATUS_COLORS,
+            "transitions": _TRANSITIONS,
         },
     )
 
@@ -142,6 +192,10 @@ async def update_status(
     tender = await asyncio.to_thread(db.get_tender_by_reg, reg_number)
     if not tender:
         raise HTTPException(404, "Извещение не найдено")
+    current = tender.get("status", "Найдена")
+    allowed = _TRANSITIONS.get(current, db.STATUS_ORDER)
+    if status not in allowed:
+        raise HTTPException(400, f"Нельзя перейти из '{current}' в '{status}'. Доступные: {', '.join(allowed)}")
     await asyncio.to_thread(db.update_tender_status, tender["id"], status)
     return await _render_dropdown(request)
 
@@ -166,14 +220,38 @@ async def ai_analyze(
             text += f"\n{tender['notes']}"
         ai_result = await groq_ai.analyze_tz(text)
         notes_text = _format_ai_result(ai_result)
+        risk = _risk_score(ai_result)
+        ai_json = json.dumps(ai_result, ensure_ascii=False, default=str) if isinstance(ai_result, dict) else ""
+        next_action = _next_action_from_ai(ai_result, tender)
         await asyncio.to_thread(
-            db.update_tender_economics, tender["id"], notes=notes_text
+            db.update_tender_economics,
+            tender["id"],
+            notes=notes_text,
+            ai_analysis=ai_json,
+            risk_score=risk,
+            next_action=next_action,
         )
         await asyncio.to_thread(db.update_tender_status, tender["id"], "Решение: подаю")
     except Exception as exc:
         log.warning("ai_analyze error: %s", exc)
         await asyncio.to_thread(db.update_tender_status, tender["id"], "Отказ")
     return await _render_dropdown(request)
+
+
+def _next_action_from_ai(ai_result: dict, tender: dict) -> str:
+    if not isinstance(ai_result, dict):
+        return "Проверьте AI-разбор"
+    verdict = ai_result.get("verdict", "")
+    if verdict == "red":
+        return "Отказ: блокирующие факторы"
+    risks = ai_result.get("risks", [])
+    high_risks = [r for r in risks if r.get("level") == "high"]
+    if high_risks:
+        return f"Устранить риски: {high_risks[0].get('title', '')[:40]}"
+    checklist = ai_result.get("checklist", [])
+    if checklist:
+        return f"Шаг {checklist[0].get('step', 1)}: {checklist[0].get('action', '')[:35]}"
+    return "Подготовить заявку"
 
 
 @router.post("/calc", response_class=HTMLResponse)
@@ -227,5 +305,6 @@ async def _render_dropdown(request: Request) -> HTMLResponse:
             "statuses": db.STATUS_ORDER,
             "status_labels": _STATUS_LABELS,
             "status_colors": _STATUS_COLORS,
+            "transitions": _TRANSITIONS,
         },
     )

@@ -31,6 +31,19 @@ def _conn() -> sqlite3.Connection:
     return conn
 
 
+def _migrate_tenders(conn: sqlite3.Connection) -> None:
+    """Добавляем новые колонки без потери данных (ALTER TABLE)."""
+    existing = {r[1] for r in conn.execute("PRAGMA table_info(tenders)")}
+    migrations = {
+        "ai_analysis": "ALTER TABLE tenders ADD COLUMN ai_analysis TEXT DEFAULT ''",
+        "risk_score": "ALTER TABLE tenders ADD COLUMN risk_score INTEGER DEFAULT 0",
+        "next_action": "ALTER TABLE tenders ADD COLUMN next_action TEXT DEFAULT ''",
+    }
+    for col, sql in migrations.items():
+        if col not in existing:
+            conn.execute(sql)
+
+
 def init_db() -> None:
     conn = _conn()
     try:
@@ -78,6 +91,7 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_tenders_status ON tenders(status);
             CREATE INDEX IF NOT EXISTS idx_revenue_year ON revenue_tracker(year);
         """)
+        _migrate_tenders(conn)
         conn.commit()
     finally:
         conn.close()
@@ -225,7 +239,7 @@ def update_tender_status(tender_id: int, status: str) -> None:
 
 
 def update_tender_economics(tender_id: int, **kwargs) -> None:
-    allowed = {"bid_price", "cost", "logistics", "other_expenses", "discount_pct", "regime", "notes"}
+    allowed = {"bid_price", "cost", "logistics", "other_expenses", "discount_pct", "regime", "notes", "ai_analysis", "risk_score", "next_action"}
     sets = ", ".join(f"{k}=?" for k in kwargs if k in allowed)
     vals = [kwargs[k] for k in kwargs if k in allowed]
     if not sets:
@@ -234,6 +248,18 @@ def update_tender_economics(tender_id: int, **kwargs) -> None:
     conn = _conn()
     try:
         conn.execute(f"UPDATE tenders SET {sets}, updated_at=datetime('now') WHERE id=?", vals)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def update_tender_ai_analysis(tender_id: int, ai_analysis: str, risk_score: int = 0, next_action: str = "") -> None:
+    conn = _conn()
+    try:
+        conn.execute(
+            "UPDATE tenders SET ai_analysis=?, risk_score=?, next_action=?, updated_at=datetime('now') WHERE id=?",
+            (ai_analysis, risk_score, next_action, tender_id),
+        )
         conn.commit()
     finally:
         conn.close()

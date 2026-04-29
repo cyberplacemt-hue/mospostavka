@@ -19,6 +19,27 @@
     <textarea class="input font-mono text-sm" name="text" id="text" rows="10"
               placeholder="Вставьте сюда текст техзадания, описание объекта закупки, требования..."></textarea>
 
+    <div class="grid grid-cols-2 gap-3 mt-4">
+      <label class="flex flex-col gap-1">
+        <span class="text-xs font-semibold" style="color:var(--text-secondary);">Отрасль / тип закупки</span>
+        <select name="industry" class="input text-sm">
+          <option value="general">Общие (любая отрасль)</option>
+          <option value="medical">Медицина / фарма</option>
+          <option value="it">IT / телеком</option>
+          <option value="construction">Строительство / ремонт</option>
+          <option value="furniture">Мебель / интерьер</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1">
+        <span class="text-xs font-semibold" style="color:var(--text-secondary);">Глубина анализа</span>
+        <select name="depth" class="input text-sm">
+          <option value="quick">Быстрый (вердикт + топ-риски)</option>
+          <option value="standard" selected>Стандартный (полный)</option>
+          <option value="deep">Глубокий (все детали + стратегия)</option>
+        </select>
+      </label>
+    </div>
+
     <div class="mt-4 flex gap-3 items-center">
       <button class="btn" type="submit">Разобрать</button>
       <span id="tz-spinner" class="htmx-indicator text-sm text-slate-500">AI анализирует...</span>

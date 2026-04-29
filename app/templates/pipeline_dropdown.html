@@ -4,10 +4,23 @@
   <div class="card-flat" id="tender-{{ n.reg_number }}">
     <div class="flex items-start justify-between gap-3 flex-wrap">
       <div class="flex-1 min-w-0">
-        <div class="flex items-center gap-2 mb-1">
+        <div class="flex items-center gap-2 mb-1 flex-wrap">
           <code class="font-mono text-sm">{{ n.reg_number }}</code>
           {% if n.law %}
           <span class="text-xs px-2 py-0.5 rounded" style="background: var(--surface-2); color: var(--text-muted);">{{ n.law }}</span>
+          {% endif %}
+          {% if n.risk_score %}
+          <span class="text-xs px-2 py-0.5 rounded font-bold
+            {% if n.risk_score >= 70 %}bg-red-100 text-red-700
+            {% elif n.risk_score >= 40 %}bg-amber-100 text-amber-700
+            {% else %}bg-emerald-100 text-emerald-700{% endif %}">
+            Риск {{ n.risk_score }}%
+          </span>
+          {% endif %}
+          {% if n.next_action %}
+          <span class="text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-700 font-medium" title="{{ n.next_action }}">
+            {{ n.next_action[:30] }}{% if n.next_action|length > 30 %}…{% endif %}
+          </span>
           {% endif %}
           <input type="hidden" name="reg_number" value="{{ n.reg_number }}"
                  id="reg-{{ n.reg_number }}">
@@ -16,8 +29,11 @@
                   hx-trigger="change" hx-include="#reg-{{ n.reg_number }}"
                   class="text-xs px-2 py-0.5 rounded font-semibold {{ status_colors.get(n.status, '') }}"
                   style="border:1px solid var(--border); background:var(--surface); cursor:pointer;">
+              {% set allowed = transitions.get(n.status, statuses) %}
               {% for s in statuses %}
-              <option value="{{ s }}" {% if s == n.status %}selected{% endif %}>{{ status_labels.get(s, s) }}</option>
+                {% if s in allowed or s == n.status %}
+                <option value="{{ s }}" {% if s == n.status %}selected{% endif %}>{{ status_labels.get(s, s) }}</option>
+                {% endif %}
               {% endfor %}
           </select>
         </div>
