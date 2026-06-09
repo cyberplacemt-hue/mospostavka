@@ -5,7 +5,7 @@ import asyncio
 import re
 from typing import Any
 
-from app.services import groq_ai
+from app.services import ai_contract, gigachat_ai
 
 MAX_CHUNK_CHARS = 12000  # запас под prompt overhead
 OVERLAP_CHARS = 500
@@ -62,36 +62,41 @@ def chunk_text(text: str, max_chars: int = MAX_CHUNK_CHARS, overlap: int = OVERL
     return chunks if chunks else [text]
 
 
-async def analyze_large_tz(text: str, *, model: str = groq_ai.DEFAULT_MODEL) -> dict[str, Any]:
+async def analyze_large_tz(
+    text: str,
+    *,
+    model: str = gigachat_ai.DEFAULT_MODEL,
+    system_prompt: str | None = None,
+    max_tokens: int = 8192,
+) -> dict[str, Any]:
     """Анализ большого ТЗ: chunking → parallel partial → merge."""
     chunks = chunk_text(text)
     if len(chunks) == 1:
-        return await groq_ai.analyze_tz(chunks[0], model=model)
+        return await gigachat_ai.analyze_tz(
+            chunks[0], model=model, system_prompt=system_prompt, max_tokens=max_tokens
+        )
 
     # Parallel analysis of chunks
     partial_results = await asyncio.gather(*[
-        groq_ai.analyze_tz(chunk, model="GigaChat-Lite")  # быстрая модель для partial
+        gigachat_ai.analyze_tz(chunk, model="GigaChat-Lite")  # быстрая модель для partial
         for chunk in chunks
     ], return_exceptions=True)
 
-    # Собираем валидные результаты
-    valid = []
+    # Собираем и нормализуем partial-результаты
+    valid: list[dict[str, Any]] = []
     for r in partial_results:
-        if isinstance(r, dict) and not r.get("_fallback"):
-            valid.append(r)
-        elif isinstance(r, dict):
-            valid.append(r)  # fallback тоже полезен
+        if isinstance(r, dict):
+            # Нормализуем даже fallback — гарантируем единообразие полей
+            _, _, normalized = ai_contract.validate_ai_response(r)
+            valid.append(normalized)
 
     if not valid:
-        return groq_ai.heuristic_fallback(text)
+        return gigachat_ai.heuristic_fallback(text)
 
     # Merge: aggregate risks, dedup, final verdict by master model
-    all_risks = []
-    all_traps = []
-    all_docs = []
-    all_reqs = []
-    seen_risk_titles = set()
-    seen_doc_titles = set()
+    all_risks: list[dict[str, Any]] = []
+    all_traps: list[dict[str, Any]] = []
+    seen_risk_titles: set[str] = set()
 
     for p in valid:
         for r in p.get("risks", []):
@@ -104,13 +109,6 @@ async def analyze_large_tz(text: str, *, model: str = groq_ai.DEFAULT_MODEL) -> 
             if t_type and t_type not in seen_risk_titles:
                 seen_risk_titles.add(t_type)
                 all_traps.append(t)
-        for d in p.get("documents_needed", []):
-            if d and d not in seen_doc_titles:
-                seen_doc_titles.add(d)
-                all_docs.append(d)
-        for req in p.get("key_requirements", []):
-            if req and req not in seen_risk_titles:
-                all_reqs.append(req)
 
     # Определяем вердикт по majority vote
     verdicts = [p.get("verdict", "yellow") for p in valid]
@@ -121,7 +119,7 @@ async def analyze_large_tz(text: str, *, model: str = groq_ai.DEFAULT_MODEL) -> 
     else:
         final_verdict = "yellow"
 
-    # Собираем merge prompt для master model
+    # Собираем merge prompt для master model (строгий контракт — 8 полей)
     merge_context = f"""Объедини результаты анализа {len(valid)} частей ТЗ в единый JSON.
 
 Вердикты частей: {verdicts}
@@ -130,41 +128,36 @@ async def analyze_large_tz(text: str, *, model: str = groq_ai.DEFAULT_MODEL) -> 
     for i, r in enumerate(all_risks[:15], 1):  # топ-15 рисков
         merge_context += f"{i}. [{r.get('level', '')}] {r.get('title', '')}: {r.get('description', '')[:100]}\n"
 
-    merge_context += f"\nДокументы ({len(all_docs)}): {', '.join(all_docs[:20])}\n"
-    merge_context += f"\nТребования ({len(all_reqs)}): {', '.join(all_reqs[:15])}\n"
-    merge_context += f"\nФинальный вердикт должен быть: {final_verdict} (если majority red → red, иначе yellow/green)."
+    merge_context += f"\nФинальный вердикт должен быть: {final_verdict} (если majority red → red, иначе yellow/green).\n"
+    merge_context += "Верни JSON СТРОГО по 8-полевой схеме: verdict, verdict_reason, summary, checks, deadlines, penalties, risks, tz_traps."
 
     # Отправляем master model на merge
-    master_result = await groq_ai.analyze_tz(merge_context, model=model)
+    master_result = await gigachat_ai.analyze_tz(
+        merge_context, model=model, system_prompt=system_prompt, max_tokens=max_tokens
+    )
 
     # Если master model не сработал — собираем ручной merge
     if master_result.get("_fallback"):
-        # Собираем best из partial
         best = valid[0]
-        return {
+        raw_merge = {
             "verdict": final_verdict,
             "verdict_reason": f"Объединённый анализ {len(valid)} частей ТЗ. Вердикт по majority vote.",
             "summary": best.get("summary", ""),
-            "object": best.get("object", ""),
-            "ip_suitability": best.get("ip_suitability", {}),
-            "competition": best.get("competition", {}),
-            "tz_traps": all_traps,
-            "key_requirements": all_reqs,
-            "penalties": best.get("penalties", {}),
-            "delivery_assessment": best.get("delivery_assessment", {}),
-            "security_options": best.get("security_options", {}),
             "deadlines": best.get("deadlines", []),
+            "penalties": best.get("penalties", {}),
             "risks": all_risks,
+            "tz_traps": all_traps,
             "checks": best.get("checks", {}),
-            "checklist": best.get("checklist", []),
-            "documents_needed": all_docs,
-            "draft_offer": best.get("draft_offer", ""),
             "_merged": True,
         }
+        _, _, normalized_merge = ai_contract.validate_ai_response(raw_merge)
+        normalized_merge["_merged"] = True
+        return normalized_merge
 
-    # Если master сработал — возвращаем его, но дополняем агрегированными данными
+    # Если master сработал — дополняем агрегированными данными и нормализуем
     master_result["risks"] = master_result.get("risks", []) or all_risks
-    master_result["documents_needed"] = master_result.get("documents_needed", []) or all_docs
     master_result["tz_traps"] = master_result.get("tz_traps", []) or all_traps
     master_result["_merged"] = True
-    return master_result
+    _, _, normalized_master = ai_contract.validate_ai_response(master_result)
+    normalized_master["_merged"] = True
+    return normalized_master

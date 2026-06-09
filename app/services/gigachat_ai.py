@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -14,7 +15,20 @@ from typing import Any
 
 import httpx
 
-_CA_BUNDLE = str(Path(__file__).resolve().parent.parent / "russian_ca_bundle.pem")
+from app.services import ai_contract
+
+def _ca_bundle_path() -> str:
+    if getattr(sys, "frozen", False):
+        base = Path(sys._MEIPASS)
+        p = base / "app" / "russian_ca_bundle.pem"
+        if p.exists():
+            return str(p)
+    p = Path(__file__).resolve().parent.parent / "russian_ca_bundle.pem"
+    if p.exists():
+        return str(p)
+    return str(p)
+
+_CA_BUNDLE = _ca_bundle_path()
 
 CLIENT_ID = os.getenv("GIGACHAT_CLIENT_ID", "").strip()
 CLIENT_SECRET = os.getenv("GIGACHAT_CLIENT_SECRET", "").strip()
@@ -29,84 +43,10 @@ _cached_token_time: float = 0.0
 TOKEN_TTL = 1500.0
 _token_lock = asyncio.Lock()
 
-SYSTEM_PROMPT = """Ты — старший аналитик по госзакупкам РФ (44-ФЗ, 223-ФЗ), специализируешься на медицинских поставках (расходники, оборудование, ИВЛ, аптечки, расходные материалы).
-
-Пользователь — индивидуальный предприниматель на АУСН (налог 8% на доходы), без работников, без лицензий (если не требуется), без РУ (если не требуется).
-
-Твоя задача — проанализировать извещение/ТЗ и выдать СТРОГО валидный JSON. JSON должен быть без комментариев до и после, без markdown-форматирования (```json), просто сырый JSON.
-
-Правила заполнения:
-1. verdict:
-   - green = подаём заявку, явных рисков нет, ИП может участвовать
-   - yellow = подаём, но есть риски/вопросы (требуется уточнение, проверка документов, возможно дорого)
-   - red = не подаём, есть блокирующие факторы (лицензия, СМП-льгота, опыт, нацрежим, unrealistic сроки)
-
-2. verdict_reason — конкретно, почему именно этот вердикт. Одно-два предложения. Если red — объясни, что блокирует.
-
-3. ip_suitability.suitable — true/false, может ли ИП на АУСН БЕЗ работников участвовать напрямую.
-   blocking_issues — список препятствий ("Требуется лицензия на мед. деятельность", "Только СМП", "Требуется 3 года опыта" и т.д.)
-
-4. checks:
-   - needs_license — нужна ли лицензия (медицинская, фармацевтическая, строительная, образовательная)
-   - needs_registry_rf — нужен ли реестр РФ/ЕАЭС (ПП-616, ПП-617, ПП-878)
-   - needs_experience — требуется ли подтверждённый опыт поставок
-   - needs_smp — ограничение только для субъектов МСП
-
-5. risks — ВСЕ риски и ловушки. Каждый риск: level, title, description, recommendation.
-   Не ограничивайся одним риском. Проверь: лицензии, РУ, нацрежим, опыт, сроки, обеспечение, штрафы, односторонний отказ, неконкурентные требования.
-
-6. documents_needed — конкретный список документов для заявки (не общие фразы).
-   Если требуется лицензия — напиши "Лицензия на мед. деятельность (номер, срок)".
-   Если РУ — "Регистрационное удостоверение Росздравнадзора".
-
-7. checklist — пошаговый план подготовки заявки с реалистичными сроками (дней до дедлайна).
-
-8. draft_offer — черновик коммерческого предложения (2-3 предложения), от лица ИП. Цену НЕ указывай (мы рассчитаем отдельно), но опиши условия поставки, гарантии, преимущества.
-
-9. tz_traps — скрытые ловушки ТЗ: односторонний отказ, 100% предоплата, нереалистичные сроки поставки, завышенные штрафы, неконкурентные требования к товару.
-
-10. Если данных по полю нет в тексте — верни пустое значение ("" для строк, [] для списков, false для булевых, null если допустимо). НЕ придумывай.
-
-Пример правильного ответа:
-{
-  "verdict": "yellow",
-  "verdict_reason": "Требуется РУ на аптечки, у пользователя нет. Можно получить, но 2-3 недели.",
-  "summary": "Закупка 50 индивидуальных аптечек для предприятия. НМЦК 45 000 ₽. 44-ФЗ, электронный аукцион.",
-  "object": "Индивидуальные аптечки для производственных помещений (50 шт.)",
-  "ip_suitability": {"suitable": true, "reason": "ИП может участвовать, нет ограничений по форме", "blocking_issues": []},
-  "competition": {"procedure_type": "Электронный аукцион", "expected_participants": "3-5", "dumping_risk": "medium", "comment": "Небольшая сумма, вероятно 3-5 участников"},
-  "tz_traps": [{"type": "Сроки поставки", "description": "10 рабочих дней — сжато для доставки в регионы", "severity": "medium"}],
-  "key_requirements": ["Аптечки должны соответствовать приказу № 169н", "Состав по типовому перечню"],
-  "penalties": {"delivery_penalty": "0,1% за каждый день просрочки", "quality_penalty": "10% при неполном комплекте", "other_penalties": ""},
-  "delivery_assessment": {"deadline": "10 рабочих дней с момента подписания контракта", "realistic": true, "comment": "Реально, если поставщик в Москве"},
-  "security_options": {"bid_security": "5% от НМЦК", "contract_security": "не требуется", "guarantee_possible": true},
-  "deadlines": [{"event": "Окончание подачи заявок", "deadline": "15.05.2026 10:00"}],
-  "risks": [
-    {"level": "medium", "title": "Требуется РУ на аптечки", "description": "В ТЗ указано: аптечки должны иметь регистрационное удостоверение Росздравнадзора", "recommendation": "Проверить наличие РУ у производителя или получить через уполномоченного представителя"},
-    {"level": "low", "title": "Небольшая НМЦК", "description": "45 000 ₽ — маржа невысокая", "recommendation": "Рассчитать точку безубытка перед подачей"}
-  ],
-  "checks": {"needs_license": false, "license_type": "", "needs_registry_rf": true, "registry_details": "РУ на изделие мед. назначения 'аптечка индивидуальная'", "needs_experience": false, "experience_details": "", "needs_smp": false},
-  "checklist": [
-    {"step": 1, "action": "Проверить наличие РУ на аптечки у производителя", "section": "Требования к товару", "deadline": "До 10.05.2026"},
-    {"step": 2, "action": "Получить КЭП на Сбербанк-АСТ", "section": "Площадка", "deadline": "До 12.05.2026"},
-    {"step": 3, "action": "Сформировать заявку (цена, документы)", "section": "Заявка", "deadline": "До 14.05.2026"}
-  ],
-  "documents_needed": ["Копия ОГРНИП", "Выписка из ЕГРИП (не старше 6 мес.)", "Копия паспорта", "Документы на товар (сертификат/декларация соответствия)", "Регистрационное удостоверение Росздравнадзора на аптечки"],
-  "draft_offer": "Предлагаем поставку 50 индивидуальных аптечек, соответствующих приказу № 169н. Состав стандартный (перевязочный, жгут, пластырь, нашатырь). Срок поставки — 10 рабочих дней с момента подписания контракта. Гарантия качества — соответствие ГОСТ. Возможна поставка партиями."
-}"""
-
-USER_TEMPLATE = """Проанализируй следующий текст извещения/ТЗ и выдай JSON по формату из system prompt.
-
-ВАЖНО:
-- JSON должен быть валидным (без лишних запятых, все кавычки закрыты)
-- Не придумывай данные — если поле не указано в тексте, оставь пустым
-- verdict_reason должен быть конкретным и объяснять именно этот вердикт
-- Все риски должны иметь чёткое description и actionable recommendation
-
-Текст для анализа:
----
-{text}
----"""
+# DEPRECATED: используйте ai_contract.build_system_prompt() и ai_contract.build_user_template()
+# Оставлено для обратной совместимости внешних вызовов, но analyze_tz() теперь использует ai_contract.
+SYSTEM_PROMPT = ai_contract.build_system_prompt()
+USER_TEMPLATE = ai_contract.build_user_template("{text}")
 
 log = logging.getLogger(__name__)
 
@@ -126,7 +66,6 @@ def heuristic_fallback(text: str) -> dict[str, Any]:
         "needs_smp": False
     }
     blocking = []
-    documents = []
     
     # === Медицинские ловушки ===
     medical_keywords = [
@@ -185,7 +124,6 @@ def heuristic_fallback(text: str) -> dict[str, Any]:
                 "recommendation": f"Проверьте наличие лицензии{f' на {ltype} деятельность' if ltype else ''}. Если нет — участие невозможно или требует привлечения лицензиата."
             })
             blocking.append(f"Требуется лицензия{f' ({ltype})' if ltype else ''}")
-            documents.append(f"Копия лицензии{f' на {ltype} деятельность' if ltype else ''} (с приложениями)")
             break
     
     # === Регистрационное удостоверение (РУ) ===
@@ -208,7 +146,6 @@ def heuristic_fallback(text: str) -> dict[str, Any]:
                 "recommendation": "Проверить наличие РУ у производителя. Если изделие импортное — убедиться, что РУ действует в РФ."
             })
             blocking.append("Требуется РУ Росздравнадзора")
-            documents.append("Регистрационное удостоверение Росздравнадзора")
             break
     
     # === Национальный режим / ПП-616/617/878 ===
@@ -231,7 +168,6 @@ def heuristic_fallback(text: str) -> dict[str, Any]:
                 "description": "Закупка с ограничением по происхождению товара.",
                 "recommendation": "Проверить, включён ли товар в реестр РФ/ЕАЭС. Если нет — требуется подтверждение происхождения (СТ-1, Декларация о происхождении)."
             })
-            documents.append("Подтверждение происхождения товара (СТ-1 или декларация)")
             break
     
     # === Опыт ===
@@ -250,7 +186,6 @@ def heuristic_fallback(text: str) -> dict[str, Any]:
                 "description": "В ТЗ указано требование наличия опыта исполнения аналогичных контрактов.",
                 "recommendation": "Подготовить рекомендательные письма, акты выполненных работ или отчёты по аналогичным контрактам."
             })
-            documents.append("Рекомендательные письма / акты выполненных работ (опыт)")
             break
     
     # === СМП-льгота ===
@@ -265,12 +200,6 @@ def heuristic_fallback(text: str) -> dict[str, Any]:
         if "только" in lower and "смп" in lower:
             blocking.append("Участие только для субъектов МСП")
     
-    # === Обеспечение ===
-    if "обеспечение заявки" in lower:
-        documents.append("Банковская гарантия или перевод денежных средств (обеспечение заявки)")
-    if "обеспечение исполнения" in lower or "обеспечение контракта" in lower:
-        documents.append("Банковская гарантия или перевод денежных средств (обеспечение контракта)")
-    
     # === Вердикт ===
     verdict = "red" if blocking else ("yellow" if risks else "green")
     reason = (
@@ -278,45 +207,22 @@ def heuristic_fallback(text: str) -> dict[str, Any]:
         else ("Есть риски: " + "; ".join(r["title"] for r in risks[:2]) if risks
         else "Явных рисков не выявлено (эвристика).")
     )
-    
-    # === Стандартные документы для любой заявки ===
-    if not documents:
-        documents = ["Копия ОГРНИП", "Выписка из ЕГРИП"]
-    else:
-        documents.extend(["Копия ОГРНИП", "Выписка из ЕГРИП"])
-    
-    # Убираем дубликаты
-    seen = set()
-    unique_docs = []
-    for d in documents:
-        if d.lower() not in seen:
-            seen.add(d.lower())
-            unique_docs.append(d)
-    
-    return {
+
+    raw = {
         "verdict": verdict,
         "verdict_reason": reason,
         "summary": "Эвристический разбор (AI недоступен). Проверьте все пункты вручную перед подачей заявки.",
-        "object": None,
-        "ip_suitability": {
-            "suitable": verdict != "red",
-            "reason": "Эвристический анализ",
-            "blocking_issues": blocking
-        },
-        "competition": {"procedure_type": "—", "expected_participants": "—", "dumping_risk": "—", "comment": ""},
-        "tz_traps": [],
-        "key_requirements": [],
-        "penalties": {"delivery_penalty": "", "quality_penalty": "", "other_penalties": ""},
-        "delivery_assessment": {"deadline": "", "realistic": True, "comment": ""},
-        "security_options": {"bid_security": "", "contract_security": "", "guarantee_possible": True},
         "deadlines": [],
+        "penalties": {"delivery_penalty": "", "quality_penalty": "", "other_penalties": ""},
         "risks": risks or [{"level": "low", "title": "Нет явных рисков", "description": "Эвристика не выявила ключевых словов рисков.", "recommendation": "Включите AI для полного анализа."}],
+        "tz_traps": [],
         "checks": checks,
-        "checklist": [],
-        "documents_needed": unique_docs,
-        "draft_offer": "",
         "_fallback": True,
     }
+    # Нормализуем через контракт — гарантируем единообразие полей
+    _, _, normalized = ai_contract.validate_ai_response(raw)
+    normalized["_fallback"] = True
+    return normalized
 
 
 def _extract_json(content: str) -> dict[str, Any]:
@@ -410,8 +316,10 @@ async def _get_access_token() -> str:
         auth_key = AUTH_KEY or os.getenv("GIGACHAT_AUTH_KEY", "").strip()
         cid = CLIENT_ID or os.getenv("GIGACHAT_CLIENT_ID", "").strip()
         csec = CLIENT_SECRET or os.getenv("GIGACHAT_CLIENT_SECRET", "").strip()
+        log.info("_get_access_token: auth_key_len=%d cid_len=%d csec_len=%d", len(auth_key), len(cid), len(csec))
 
         if not auth_key and (not cid or not csec):
+            log.warning("GigaChat: no credentials (AUTH_KEY=%d chars, CID=%d, CSEC=%d)", len(auth_key), len(cid), len(csec))
             return ""
 
         if auth_key:
@@ -426,77 +334,163 @@ async def _get_access_token() -> str:
         }
         body = {"scope": "GIGACHAT_API_PERS"}
 
-        try:
-            async with httpx.AsyncClient(timeout=15.0, verify=_CA_BUNDLE) as client:
-                resp = await client.post(AUTH_URL, data=body, headers=headers)
-            if resp.status_code != 200:
-                log.warning("GigaChat auth %s", resp.status_code)
+        last_exc = None
+        for attempt in range(3):
+            try:
+                async with httpx.AsyncClient(timeout=15.0, verify=_CA_BUNDLE) as client:
+                    resp = await client.post(AUTH_URL, data=body, headers=headers)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    token = data.get("access_token", "")
+                    if token:
+                        _cached_token = token
+                        _cached_token_time = time.monotonic()
+                    return token
+                log.warning("GigaChat auth %s (попытка %d/3)", resp.status_code, attempt + 1)
+            except (httpx.ReadError, httpx.ConnectError, httpx.ReadTimeout) as exc:
+                log.warning("GigaChat auth retryable error (попытка %d/3) — %s", attempt + 1, exc)
+                last_exc = exc
+                if attempt < 2:
+                    await asyncio.sleep(2 ** attempt)
+                continue
+            except Exception as exc:
+                log.warning("GigaChat auth error: %s", exc)
                 return ""
-            data = resp.json()
-            token = data.get("access_token", "")
-            if token:
-                _cached_token = token
-                _cached_token_time = time.monotonic()
-            return token
-        except Exception as exc:
-            log.warning("GigaChat auth error: %s", exc)
-            return ""
+        log.warning("GigaChat auth недоступен после 3 попыток: %s", last_exc)
+        return ""
 
 
-async def analyze_tz(text: str, *, model: str = DEFAULT_MODEL) -> dict[str, Any]:
+async def _call_api(body: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
+    """Один API-вызов с обработкой ошибок. Возвращает parsed JSON response."""
+    async with httpx.AsyncClient(timeout=TIMEOUT, verify=_CA_BUNDLE) as client:
+        resp = await client.post(API_URL, json=body, headers=headers)
+    if resp.status_code == 401:
+        raise _AuthError()
+    if resp.status_code != 200:
+        raise _APIError(f"HTTP {resp.status_code}")
+    try:
+        data = resp.json()
+    except Exception as exc:
+        raise _APIError(f"invalid JSON response: {exc}")
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError) as exc:
+        raise _APIError(f"unexpected response shape: {exc}")
+    return _extract_json(content)
+
+
+class _AuthError(Exception):
+    pass
+
+
+class _APIError(Exception):
+    pass
+
+
+async def analyze_tz(
+    text: str,
+    *,
+    model: str = DEFAULT_MODEL,
+    system_prompt: str | None = None,
+    max_tokens: int = 8192,
+) -> dict[str, Any]:
+    """Полный цикл: вызов → extract → validate → repair-loop → fallback."""
+    auth_key = AUTH_KEY or os.getenv("GIGACHAT_AUTH_KEY", "").strip()
+    cid = CLIENT_ID or os.getenv("GIGACHAT_CLIENT_ID", "").strip()
+    csec = CLIENT_SECRET or os.getenv("GIGACHAT_CLIENT_SECRET", "").strip()
+    has_key = bool(auth_key) or (bool(cid) and bool(csec))
     token = await _get_access_token()
     if not token:
+        if has_key:
+            log.warning("GigaChat auth failed — ключ установлен, но авторизация не удалась (AUTH_KEY=%d chars)", len(auth_key))
+            fb = heuristic_fallback(text)
+            fb["_fallback_reason"] = "auth_failed"
+            return fb
+        log.warning("GigaChat token missing — heuristic fallback (AUTH_KEY=%d chars)", len(auth_key))
         return heuristic_fallback(text)
 
     snippet = text[:24000]
+    prompt = system_prompt if system_prompt is not None else ai_contract.build_system_prompt()
+    user_msg = ai_contract.build_user_template(snippet)
+
     body = {
         "model": model,
         "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": USER_TEMPLATE.format(text=snippet)},
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": user_msg},
         ],
         "temperature": 0.2,
-        "max_tokens": 8192,
+        "max_tokens": max_tokens,
     }
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
     }
+
     last_exc: Exception | None = None
     for attempt in range(3):
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT, verify=_CA_BUNDLE) as client:
-                resp = await client.post(API_URL, json=body, headers=headers)
-        except (httpx.ReadError, httpx.ConnectError, httpx.ReadTimeout) as exc:
-            log.warning("GigaChat: retryable error (попытка %d/3) — %s", attempt + 1, exc)
-            last_exc = exc
-            continue
-        except httpx.HTTPError as exc:
-            log.warning("GigaChat: сетевая ошибка — %s (fallback)", exc)
-            return heuristic_fallback(text)
-        if resp.status_code == 401:
+            raw_dict = await _call_api(body, headers)
+        except _AuthError:
             _cached_token = ""
             _cached_token_time = 0.0
             token = await _get_access_token()
             if not token:
                 return heuristic_fallback(text)
             headers["Authorization"] = f"Bearer {token}"
+            if attempt < 2:
+                await asyncio.sleep(2 ** attempt)
             continue
-        if resp.status_code != 200:
-            log.warning("GigaChat API %s (fallback)", resp.status_code)
+        except _APIError as exc:
+            log.warning("GigaChat API error (попытка %d/3): %s", attempt + 1, exc)
+            last_exc = exc
+            if attempt < 2:
+                await asyncio.sleep(2 ** attempt)
+            continue
+        except (httpx.ReadError, httpx.ConnectError, httpx.ReadTimeout) as exc:
+            log.warning("GigaChat retryable error (попытка %d/3): %s", attempt + 1, exc)
+            last_exc = exc
+            if attempt < 2:
+                await asyncio.sleep(2 ** attempt)
+            continue
+        except httpx.HTTPError as exc:
+            log.warning("GigaChat network error — %s (fallback)", exc)
             return heuristic_fallback(text)
-        try:
-            data = resp.json()
-        except Exception:
-            log.warning("GigaChat: невалидный JSON в ответе (fallback)")
-            return heuristic_fallback(text)
-        try:
-            content = data["choices"][0]["message"]["content"]
-        except (KeyError, IndexError):
-            log.warning("Неожиданный формат ответа GigaChat (fallback)")
-            return heuristic_fallback(text)
-        return _extract_json(content)
-    log.warning("GigaChat недоступен после 3 попыток: %s (fallback)", last_exc)
+
+        # --- Validate + Repair Loop ---
+        is_valid, errors, normalized = ai_contract.validate_ai_response(raw_dict)
+        if is_valid:
+            log.info("AI response valid (attempt %d)", attempt + 1)
+            return normalized
+
+        log.warning("AI response invalid (attempt %d): %s", attempt + 1, errors)
+
+        # Repair attempt (только 1 раз на последней попытке цикла)
+        if attempt < 2:
+            repair_user = ai_contract.build_repair_prompt(snippet, errors)
+            repair_body = {
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": repair_user},
+                ],
+                "temperature": 0.1,
+                "max_tokens": max_tokens,
+            }
+            try:
+                repair_dict = await _call_api(repair_body, headers)
+                is_valid2, errors2, normalized2 = ai_contract.validate_ai_response(repair_dict)
+                if is_valid2:
+                    log.info("AI response repaired and valid")
+                    return normalized2
+                log.warning("AI repair response also invalid: %s", errors2)
+            except Exception as exc:
+                log.warning("AI repair call failed: %s", exc)
+            # Продолжаем следующую попытку основного цикла
+            await asyncio.sleep(2 ** attempt)
+            continue
+
+    log.warning("GigaChat недоступен или response invalid после 3 попыток: %s (fallback)", last_exc)
     return heuristic_fallback(text)
 
 

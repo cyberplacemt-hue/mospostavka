@@ -44,25 +44,41 @@ async def _from_clearspending(reg_number: str) -> dict | None:
     if api_key:
         params["apiKey"] = api_key
 
-    async with httpx.AsyncClient(timeout=FAST_TIMEOUT, headers=headers, follow_redirects=True) as client:
-        tasks = []
-        for path in ("/notifications/search", "/contracts/search"):
-            tasks.append(asyncio.create_task(client.get(f"{CS_BASE}{path}", params=params)))
-        responses = await asyncio.gather(*tasks, return_exceptions=True)
+    last_exc = None
+    for attempt in range(3):
+        try:
+            async with httpx.AsyncClient(timeout=FAST_TIMEOUT, headers=headers, follow_redirects=True) as client:
+                tasks = []
+                for path in ("/notifications/search", "/contracts/search"):
+                    tasks.append(asyncio.create_task(client.get(f"{CS_BASE}{path}", params=params)))
+                responses = await asyncio.gather(*tasks, return_exceptions=True)
 
-        for resp in responses:
-            if isinstance(resp, Exception):
-                continue
-            ct = resp.headers.get("content-type", "")
-            if resp.status_code != 200 or "json" not in ct:
-                continue
-            try:
-                data = resp.json()
-            except ValueError:
-                continue
-            normalized = _normalize_clearspending(data, reg_number)
-            if normalized:
-                return normalized
+                for resp in responses:
+                    if isinstance(resp, Exception):
+                        continue
+                    ct = resp.headers.get("content-type", "")
+                    if resp.status_code != 200 or "json" not in ct:
+                        continue
+                    try:
+                        data = resp.json()
+                    except ValueError:
+                        continue
+                    normalized = _normalize_clearspending(data, reg_number)
+                    if normalized:
+                        return normalized
+                # If we got here, no valid response — retry if server error
+                server_errors = [r for r in responses if not isinstance(r, Exception) and r.status_code >= 500]
+                if not server_errors:
+                    return None
+        except (httpx.ConnectError, httpx.ReadTimeout, httpx.NetworkError) as exc:
+            last_exc = exc
+            log.warning("ClearSpending retryable error (attempt %d/3): %s", attempt + 1, exc)
+            await asyncio.sleep(2 ** attempt)
+            continue
+        except Exception as exc:
+            log.warning("ClearSpending unexpected error: %s", exc)
+            return None
+    log.warning("ClearSpending unavailable after 3 attempts: %s", last_exc)
     return None
 
 
@@ -106,6 +122,7 @@ PRIORITY_PATHS = [
     "/epz/order/notice/ea20/view/common-info.html",
     "/epz/order/notice/ea44/view/common-info.html",
     "/epz/order/notice/zp223/view/common-info.html",
+    "/epz/order/notice/notice223/view/common-info.html",
 ]
 OTHER_PATHS = [
     "/epz/order/notice/ok20/view/common-info.html",
@@ -117,22 +134,35 @@ OTHER_PATHS = [
     "/epz/order/notice/ep44/view/common-info.html",
     "/epz/order/notice/ok223/view/common-info.html",
     "/epz/order/notice/inquiry223/view/common-info.html",
+    "/223/purchase/public/purchase/info/common-info.html",
 ]
 
 
 async def _probe_url(client: httpx.AsyncClient, url: str, reg_number: str) -> tuple[str, str, str] | None:
-    try:
-        resp = await client.get(url)
-    except httpx.HTTPError as exc:
-        log.warning("probe_url HTTP error: %s", exc)
-        return None
-    if resp.status_code != 200:
-        return None
-    html_text = resp.text
-    if reg_number not in html_text or len(html_text) < 3000:
-        return None
-    matched_path = url.replace(f"{PORTAL}", "").split("?")[0]
-    return (url, html_text, matched_path)
+    last_exc = None
+    for attempt in range(3):
+        try:
+            resp = await client.get(url)
+            if resp.status_code != 200:
+                if resp.status_code >= 500:
+                    await asyncio.sleep(2 ** attempt)
+                    continue
+                return None
+            html_text = resp.text
+            if reg_number not in html_text or len(html_text) < 3000:
+                return None
+            matched_path = url.replace(f"{PORTAL}", "").split("?")[0]
+            return (url, html_text, matched_path)
+        except (httpx.ConnectError, httpx.ReadTimeout, httpx.NetworkError) as exc:
+            last_exc = exc
+            log.debug("probe_url retryable (attempt %d/3): %s", attempt + 1, exc)
+            await asyncio.sleep(2 ** attempt)
+            continue
+        except httpx.HTTPError as exc:
+            log.warning("probe_url HTTP error: %s", exc)
+            return None
+    log.debug("probe_url failed after 3 attempts: %s", last_exc)
+    return None
 
 
 async def _from_zakupki_html(reg_number: str) -> dict | None:
@@ -153,6 +183,51 @@ async def _from_zakupki_html(reg_number: str) -> dict | None:
                 result = await coro
                 if result:
                     return _parse_zakupki_html(result[1], reg_number, result[0], result[2])
+
+        found = await _search_discover_url(client, reg_number)
+        if found:
+            return found
+
+
+async def _search_discover_url(client: httpx.AsyncClient, reg_number: str) -> dict | None:
+    search_params = {
+        "searchString": reg_number,
+        "morphology": "on",
+        "fz44": "on",
+        "fz223": "on",
+        "pageNumber": "1",
+        "sort": "false",
+        "recordsPerPage": "_10",
+    }
+    try:
+        resp = await client.get(
+            f"{PORTAL}/epz/order/extendedsearch/results.html",
+            params=search_params,
+        )
+        if resp.status_code != 200:
+            return None
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(resp.text, "lxml")
+        for a_tag in soup.find_all("a", href=True):
+            href = a_tag["href"]
+            m = re.search(r"regNumber=(\d+)", href)
+            if m and m.group(1) == reg_number:
+                link = href if href.startswith("http") else f"{PORTAL}{href}"
+                probe = await _probe_url(client, link, reg_number)
+                if probe:
+                    return _parse_zakupki_html(probe[1], reg_number, probe[0], probe[2])
+                break
+        for a_tag in soup.find_all("a", href=True):
+            href = a_tag["href"]
+            if reg_number in href and "regNumber=" not in href:
+                if "common-info" in href or "info" in href:
+                    link = href if href.startswith("http") else f"{PORTAL}{href}"
+                    probe = await _probe_url(client, link, reg_number)
+                    if probe:
+                        return _parse_zakupki_html(probe[1], reg_number, probe[0], probe[2])
+    except Exception as exc:
+        log.debug("search_discover_url error: %s", exc)
+    return None
 
 
 def _next_text(el: Tag) -> str:
@@ -221,14 +296,17 @@ def _extract_inn(soup: BeautifulSoup) -> str:
 def _parse_zakupki_html(html: str, reg_number: str, url: str, matched_path: str = "") -> dict:
     soup = BeautifulSoup(html, "lxml")
 
-    is_223 = "223" in matched_path
+    is_223 = "223" in matched_path or "/223/" in matched_path
 
     title = _extract_field_bs(soup, "Наименование объекта закупки") \
         or _extract_field_bs(soup, "Наименование закупки") or "—"
     customer = _extract_field_bs(soup, "Наименование заказчика") \
-        or _extract_field_bs(soup, "Организация, осуществляющая размещение") or "—"
+        or _extract_field_bs(soup, "Наименование организации") \
+        or _extract_field_bs(soup, "Организация, осуществляющая размещение") \
+        or _extract_field_bs(soup, "Заказчик") or "—"
     customer_inn = _extract_inn(soup)
     nmck_raw = _extract_field_bs(soup, "Начальная (максимальная) цена контракта") \
+        or _extract_field_bs(soup, "Начальная цена") \
         or _extract_field_bs(soup, "Сумма") or ""
     publish = _extract_field_bs(soup, "Размещено") or _extract_field_bs(soup, "Дата размещения извещения")
     deadline = _extract_field_bs(soup, "Дата и время окончания срока подачи заявок") \
@@ -250,11 +328,15 @@ def _parse_zakupki_html(html: str, reg_number: str, url: str, matched_path: str 
     for a_tag in soup.find_all("a", href=True):
         href = a_tag["href"]
         link_text = a_tag.get_text(strip=True)
-        if re.search(r"\.(?:pdf|docx?|xlsx?|zip|rar)$", link_text, re.IGNORECASE):
-            file_url = urljoin(PORTAL, href) if not href.startswith("http") else href
-            if not file_url.startswith(PORTAL):
+        is_file = bool(re.search(r"\.(?:pdf|docx?|xlsx?|zip|rar)$", link_text, re.IGNORECASE))
+        is_download = bool(re.search(r"/download/download\.html\?", href))
+        if is_file or is_download:
+            if not link_text and is_download:
                 continue
-            attachments.append({"name": link_text, "url": file_url})
+            file_url = urljoin(PORTAL, href) if not href.startswith("http") else href
+            if not file_url.startswith(PORTAL) and not file_url.startswith("https://zakupki.gov.ru"):
+                continue
+            attachments.append({"name": link_text or "Документ", "url": file_url})
 
     law = "223-ФЗ" if is_223 else "44-ФЗ"
 
@@ -286,6 +368,8 @@ DOCS_VIEW_PATHS = [
     "/epz/order/notice/ea44/view/documents.html",
     "/epz/order/notice/ea20/view/documents.html",
     "/epz/order/notice/zp223/view/documents.html",
+    "/epz/order/notice/notice223/documents.html",
+    "/223/purchase/public/purchase/info/common-info.html",
 ]
 
 
@@ -305,25 +389,37 @@ async def _fetch_documents(reg_number: str, notice_url: str = "") -> list[dict]:
             candidate_urls.append(url)
 
     seen: dict[str, dict] = {}
-    try:
-        async with httpx.AsyncClient(
-            timeout=FAST_TIMEOUT, headers=headers, follow_redirects=True
-        ) as client:
-            for url in candidate_urls[:2]:
-                try:
-                    resp = await client.get(url)
-                except httpx.HTTPError as exc:
-                    log.warning("fetch_documents page HTTP error: %s", exc)
-                    continue
-                if resp.status_code != 200 or len(resp.text) < 5000:
-                    continue
-                if reg_number not in resp.text:
-                    continue
-                soup = BeautifulSoup(resp.text, "lxml")
-                for a_tag in soup.find_all("a", href=True):
-                    href = a_tag["href"]
-                    if "filestore" in href and "download" in href:
-                        name = a_tag.get_text(strip=True)
+    last_exc = None
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(
+                timeout=FAST_TIMEOUT, headers=headers, follow_redirects=True
+            ) as client:
+                for url in candidate_urls[:5]:
+                    try:
+                        resp = await client.get(url)
+                    except (httpx.ConnectError, httpx.ReadTimeout, httpx.NetworkError) as exc:
+                        last_exc = exc
+                        log.debug("fetch_documents page retryable: %s", exc)
+                        continue
+                    except httpx.HTTPError as exc:
+                        log.warning("fetch_documents page HTTP error: %s", exc)
+                        continue
+                    if resp.status_code != 200 or len(resp.text) < 5000:
+                        continue
+                    if reg_number not in resp.text:
+                        continue
+                    soup = BeautifulSoup(resp.text, "lxml")
+                    for a_tag in soup.find_all("a", href=True):
+                        href = a_tag["href"]
+                        link_text = a_tag.get_text(strip=True)
+                        is_filestore = "filestore" in href and "download" in href
+                        is_download_page = bool(re.search(r"/download/download\.html\?", href))
+                        if not is_filestore and not is_download_page:
+                            continue
+                        if is_download_page and not link_text:
+                            continue
+                        name = link_text or a_tag.get_text(strip=True)
                         name = html_module.unescape(name)
                         name = re.sub(r"\s+", " ", name).strip()
                         if not name or len(name) > 250:
@@ -332,15 +428,20 @@ async def _fetch_documents(reg_number: str, notice_url: str = "") -> list[dict]:
                         if lower.endswith((".sig", ".p7s", ".sgn")):
                             continue
                         file_url = urljoin(PORTAL, href) if not href.startswith("http") else href
-                        if not file_url.startswith(PORTAL):
+                        if not file_url.startswith(PORTAL) and not file_url.startswith("https://zakupki.gov.ru"):
                             continue
                         if file_url not in seen:
                             seen[file_url] = {"name": name, "url": file_url}
-                if seen:
-                    break
-    except httpx.HTTPError as exc:
-        log.warning("fetch_documents HTTP error: %s", exc)
-        return []
+                    if seen:
+                        break
+            if seen:
+                break
+            if last_exc:
+                await asyncio.sleep(2 ** attempt)
+                last_exc = None
+        except httpx.HTTPError as exc:
+            log.warning("fetch_documents HTTP error: %s", exc)
+            return []
 
     return list(seen.values())[:50]
 

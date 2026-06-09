@@ -35,7 +35,7 @@
     </div>
     <h3 class="font-bold text-lg mb-2">AI-разбор техзадания</h3>
     <p class="text-sm" style="color: var(--text-secondary);">
-      Загрузите PDF/DOCX — AI выдаст резюме, найдёт скрытые ловушки
+      Загрузите PDF/DOC/DOCX — AI выдаст резюме, найдёт скрытые ловушки
       (лицензии, РУ Росздравнадзора, ПП-616), сформирует чек-лист и черновик заявки.
     </p>
   </a>
@@ -51,85 +51,4 @@
     </p>
   </a>
 </section>
-
-<section class="mt-10 card">
-  <h2 class="section-title">
-    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-    Настройка
-  </h2>
-
-  <p class="text-sm mb-4" style="color: var(--text-secondary);">
-    Подключите GigaChat (Сбер) для AI-разбора извещений и техзаданий.
-    <a style="color: var(--brand);" class="underline" href="https://developers.sber.ru/giga-chat/" target="_blank">Получить ключ бесплатно</a>.
-    Без ключа AI работает в режиме эвристики.
-  </p>
-
-  {% if gigachat_auth_key %}
-  <p class="text-sm mb-3" style="color: var(--success);">
-    Ключ установлен: <code class="font-mono">{{ gigachat_auth_key }}</code>
-  </p>
-  {% else %}
-  <p class="text-sm mb-3" style="color: var(--danger);">Ключ не задан — AI-разбор ограничен. Введите ключ ниже.</p>
-  {% endif %}
-
-  <form id="keys-form" class="space-y-4">
-    <div>
-      <label class="label" for="gigachat_auth_key">Ключ GigaChat API</label>
-      <input class="input font-mono text-sm" id="gigachat_auth_key" type="password"
-             placeholder="Скопируйте ключ из личного кабинета и вставьте сюда">
-      <p class="text-xs mt-1" style="color: var(--text-muted);">Готовый ключ из раздела «Авторизационные данные» в личном кабинете GigaChat API.</p>
-    </div>
-
-    <details class="mb-4">
-      <summary class="cursor-pointer text-sm font-semibold" style="color: var(--brand);">У меня два ключа (Client ID + Secret)</summary>
-      <div class="grid md:grid-cols-2 gap-3 mt-2">
-        <div>
-          <label class="label" for="gigachat_client_id">Client ID</label>
-          <input class="input font-mono text-sm" id="gigachat_client_id" type="password"
-                 placeholder="{{ gigachat_client_id or '019dd412-xxxx-xxxx' }}">
-        </div>
-        <div>
-          <label class="label" for="gigachat_client_secret">Client Secret</label>
-          <input class="input font-mono text-sm" id="gigachat_client_secret" type="password"
-                 placeholder="{{ gigachat_client_secret or 'fbdd0266-xxxx-xxxx' }}">
-        </div>
-      </div>
-    </details>
-
-    <div class="flex gap-3 items-center">
-      <button class="btn" type="submit">Сохранить</button>
-      <span id="save-result" class="text-sm"></span>
-    </div>
-  </form>
-</section>
-
-<script>
-document.getElementById('keys-form').addEventListener('submit', function(e) {
-  e.preventDefault();
-  var authKey = document.getElementById('gigachat_auth_key').value.trim();
-  var cid = document.getElementById('gigachat_client_id').value.trim();
-  var csec = document.getElementById('gigachat_client_secret').value.trim();
-  if (!authKey && !cid && !csec) return;
-  var status = document.getElementById('save-result');
-  status.textContent = 'Сохраняем...';
-  status.style.color = 'var(--text-muted)';
-  fetch('/api/save-keys', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({auth_key: authKey, client_id: cid, client_secret: csec})
-  }).then(function(r) {
-    if (r.ok) {
-      status.textContent = 'Сохранено';
-      status.style.color = 'var(--success)';
-    } else {
-      status.textContent = 'Ошибка';
-      status.style.color = 'var(--danger)';
-    }
-    setTimeout(function() { status.textContent = ''; }, 3000);
-  }).catch(function() {
-    status.textContent = 'Сетевая ошибка';
-    status.style.color = 'var(--danger)';
-  });
-});
-</script>
 {% endblock %}

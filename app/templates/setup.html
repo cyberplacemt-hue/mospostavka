@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Первоначальная настройка — МосПоставка{% endblock %}
+{% block content %}
+<div class="max-w-sm mx-auto mt-12">
+  <div class="card text-center">
+    <svg class="icon mx-auto mb-3" style="width:2.5rem;height:2.5rem;color:var(--brand);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+    <h2 class="text-xl font-bold mb-1">Создание администратора</h2>
+    <p class="text-sm mb-4" style="color: var(--text-muted);">Это первый запуск. Задайте логин и пароль администратора.</p>
+    {% if request.query_params.get('error') %}
+    <div class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3">{{ request.query_params.get('error') }}</div>
+    {% endif %}
+    <form method="post" action="/auth/setup" class="text-left">
+      <label class="label" for="username">Логин администратора</label>
+      <input class="input mb-3" name="username" id="username" required autocomplete="username">
+      <label class="label" for="full_name">Имя (опционально)</label>
+      <input class="input mb-3" name="full_name" id="full_name">
+      <label class="label" for="password">Пароль (минимум 6 символов)</label>
+      <input class="input mb-4" name="password" id="password" type="password" required minlength="6" autocomplete="new-password">
+      <button class="btn w-full justify-center" type="submit">Создать и войти</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

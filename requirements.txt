@@ -11,3 +11,10 @@ beautifulsoup4==4.14.3
 lxml==6.1.0
 python-dotenv==1.2.2
 starlette==0.41.3
+openpyxl==3.1.5
+striprtf==0.0.26
+olefile==0.47
+APScheduler==3.11.0
+passlib==1.7.4
+bcrypt==4.2.1
+python-jose==3.4.0

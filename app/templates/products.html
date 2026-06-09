@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Каталог товаров — МосПоставка{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-4 flex items-center gap-2">
+  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+  Каталог товаров
+</h1>
+<p class="text-sm mb-6" style="color: var(--text-secondary);">
+  Сохраняйте типовые товары с ОКПД2, себестоимостью и логистикой. При расчёте тендера — выбирайте из списка.
+</p>
+
+<div class="grid md:grid-cols-3 gap-5 mb-6">
+  <div class="card md:col-span-1">
+    <h3 class="font-bold mb-3">Добавить товар</h3>
+    <form method="post" action="/products/add" hx-post="/products/add" hx-target="#products-list">
+      <div class="space-y-3">
+        <div>
+          <label class="label">Название товара / услуги *</label>
+          <input name="name" type="text" required class="input" placeholder="Аптечка индивидуальная">
+        </div>
+        <div>
+          <label class="label">ОКПД2</label>
+          <input name="okpd2" type="text" class="input font-mono text-sm" placeholder="21.20.24.170">
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="label">Себестоимость, ₽</label>
+            <input name="cost_price" type="number" step="0.01" min="0" class="input" placeholder="0">
+          </div>
+          <div>
+            <label class="label">Логистика, ₽</label>
+            <input name="logistics" type="number" step="0.01" min="0" class="input" placeholder="0">
+          </div>
+        </div>
+        <div>
+          <label class="label">Примечания</label>
+          <textarea name="notes" rows="2" class="input text-sm" placeholder="Поставщик, срок, особенности..."></textarea>
+        </div>
+        <button class="btn" type="submit">Добавить</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="md:col-span-2" id="products-list">
+    <h3 class="font-bold mb-3">Сохранённые товары ({{ products|length }})</h3>
+    {% if products %}
+    <div class="space-y-2">
+      {% for p in products %}
+      <div class="card-flat flex items-start justify-between gap-3">
+        <div class="flex-1 min-w-0">
+          <div class="font-semibold text-sm">{{ p.name }}</div>
+          <div class="text-xs mt-1" style="color: var(--text-muted);">
+            {% if p.okpd2 %}<code class="font-mono mr-2">{{ p.okpd2 }}</code>{% endif %}
+            Себестоимость: <b>{{ "{:,.2f}".format(p.cost_price).replace(',', ' ') }} ₽</b>
+            {% if p.logistics %}· Логистика: <b>{{ "{:,.2f}".format(p.logistics).replace(',', ' ') }} ₽</b>{% endif %}
+          </div>
+          {% if p.notes %}
+          <div class="text-xs mt-1" style="color: var(--text-secondary);">{{ p.notes }}</div>
+          {% endif %}
+        </div>
+        <div class="flex gap-2 flex-shrink-0">
+          <a href="/auto/?cost={{ p.cost_price }}&logistics={{ p.logistics }}"
+             class="btn-sm text-xs" title="Рассчитать тендер с этими данными">Авто →</a>
+          <a href="/calculator/?cost={{ p.cost_price }}&logistics={{ p.logistics }}"
+             class="btn-sm text-xs" title="Калькулятор маржи с этими данными">Кальк →</a>
+          <form method="post" action="/products/delete" hx-post="/products/delete" hx-target="#products-list"
+                style="display:inline" hx-confirm="Удалить товар?">
+            <input type="hidden" name="product_id" value="{{ p.id }}">
+            <button class="btn-danger-sm text-xs" type="submit">Удалить</button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="card text-center text-sm" style="color: var(--text-muted);">
+      Каталог пуст. Добавьте первый товар.
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

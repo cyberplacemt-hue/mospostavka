@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}Карточка тендера {{ tender.reg_number }} — МосПоставка{% endblock %}
+{% block content %}
+<div class="flex items-center gap-3 mb-4">
+  <a href="/pipeline/" class="btn-sm" style="text-decoration:none;">← Назад</a>
+</div>
+<h1 class="text-2xl font-bold mb-1">{{ tender.title or "Без названия" }}</h1>
+<div class="text-sm mb-4" style="color: var(--text-muted);">
+  Извещение № <b>{{ tender.reg_number }}</b>
+  {% if tender.law %}· {{ tender.law }}{% endif %}
+  {% if tender.status %}
+    <span class="badge {{ status_colors.get(tender.status, 'badge-low') }}">{{ status_label }}</span>
+  {% endif %}
+</div>
+
+<div class="card mb-5">
+  <h2 class="font-bold mb-3" style="color: var(--brand);">Основные сведения</h2>
+  <table>
+    <tr><th style="width:40%;color:var(--text-muted);font-weight:600;padding:.45rem .5rem;border-bottom:1px solid var(--border);text-align:left;">Заказчик</th><td style="padding:.45rem .5rem;border-bottom:1px solid var(--border);">{{ tender.customer_name or "—" }}</td></tr>
+    {% if tender.customer_inn %}<tr><th>ИНН заказчика</th><td>{{ tender.customer_inn }}</td></tr>{% endif %}
+    <tr><th>НМЦК</th><td>{% if tender.nmck %}{{ "{:,.2f}".format(tender.nmck).replace(',', ' ') }} ₽{% else %}—{% endif %}</td></tr>
+    <tr><th>Цена участника</th><td>{% if tender.bid_price %}{{ "{:,.2f}".format(tender.bid_price).replace(',', ' ') }} ₽{% else %}—{% endif %}</td></tr>
+    <tr><th>Окончание подачи</th><td>{{ tender.deadline or "—" }}</td></tr>
+    <tr><th>Режим налогообложения</th><td>{{ regime_label or "—" }}</td></tr>
+    {% if tender.okpd2 %}
+    <tr><th>ОКПД2</th><td>{{ tender.okpd2 }}</td></tr>
+    {% endif %}
+    {% if tender.source %}
+    <tr><th>Источник</th><td>{{ tender.source }}</td></tr>
+    {% endif %}
+    {% if tender.raw_url %}
+    <tr><th>На площадке</th><td><a href="{{ tender.raw_url }}" target="_blank" style="color:var(--brand);text-decoration:underline;">Открыть карточку на сайте</a></td></tr>
+    {% endif %}
+  </table>
+</div>
+
+{% if tender.cost or tender.logistics or tender.other_expenses %}
+<div class="card mb-5">
+  <h2 class="font-bold mb-3" style="color: var(--brand);">Экономика</h2>
+  <table>
+    {% if tender.cost %}<tr><th style="width:40%;color:var(--text-muted);font-weight:600;padding:.45rem .5rem;border-bottom:1px solid var(--border);text-align:left;">Себестоимость</th><td style="padding:.45rem .5rem;border-bottom:1px solid var(--border);">{{ "{:,.2f}".format(tender.cost).replace(',', ' ') }} ₽</td></tr>{% endif %}
+    {% if tender.logistics %}<tr><th>Логистика</th><td>{{ "{:,.2f}".format(tender.logistics).replace(',', ' ') }} ₽</td></tr>{% endif %}
+    {% if tender.other_expenses %}<tr><th>Прочие расходы</th><td>{{ "{:,.2f}".format(tender.other_expenses).replace(',', ' ') }} ₽</td></tr>{% endif %}
+    {% if tender.discount_pct %}<tr><th>Планируемое снижение</th><td>{{ tender.discount_pct }}%</td></tr>{% endif %}
+  </table>
+</div>
+{% endif %}
+
+{% if ai.verdict %}
+<div class="card mb-5">
+  <h2 class="font-bold mb-3" style="color: var(--brand);">AI-анализ</h2>
+  <p>
+    Вердикт:
+    <span class="badge {% if ai.verdict == 'green' %}badge-low{% elif ai.verdict == 'yellow' %}badge-medium{% elif ai.verdict == 'red' %}badge-high{% else %}badge-low{% endif %}" style="font-weight:700;">
+      {% if ai.verdict == 'green' %}Подаём{% elif ai.verdict == 'yellow' %}Внимание{% elif ai.verdict == 'red' %}Отказ{% else %}{{ ai.verdict }}{% endif %}
+    </span>
+    {% if ai.verdict_reason %}<br><span style="color:var(--text-muted);font-size:.9rem;">{{ ai.verdict_reason }}</span>{% endif %}
+  </p>
+  {% if ai.summary %}<p style="font-size:.95rem;">{{ ai.summary }}</p>{% endif %}
+
+  {% if ai.risks %}
+  <h3 style="font-size:1rem;margin:1rem 0 .5rem;font-weight:600;">Риски</h3>
+  {% for r in ai.risks %}
+  <div style="margin-bottom:.75rem;padding-left:1rem;border-left:3px solid {% if r.level == 'high' %}#dc2626{% elif r.level == 'medium' %}#d97706{% else %}#059669{% endif %};">
+    <div style="font-weight:600;font-size:.9rem;">{{ r.title }} <span style="text-transform:uppercase;font-size:.75rem;color:var(--text-muted);">({{ r.level }})</span></div>
+    <div style="color:var(--text-muted);font-size:.85rem;margin-top:.15rem;">{{ r.description }}</div>
+    {% if r.recommendation %}<div style="color:var(--text-muted);font-size:.85rem;">→ {{ r.recommendation }}</div>{% endif %}
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  {% if ai.checks %}
+  {% set c = ai.checks %}
+  <h3 style="font-size:1rem;margin:1rem 0 .5rem;font-weight:600;">Чек-лист допуска</h3>
+  <table>
+    <tr><th style="width:40%;color:var(--text-muted);font-weight:600;padding:.45rem .5rem;border-bottom:1px solid var(--border);text-align:left;">Лицензия</th><td style="padding:.45rem .5rem;border-bottom:1px solid var(--border);">{{ 'Требуется' if c.needs_license else 'Не требуется' }}</td></tr>
+    <tr><th>Реестр РФ/ЕАЭС</th><td>{{ 'Требуется' if c.needs_registry_rf else 'Не требуется' }}</td></tr>
+    <tr><th>Опыт аналогичных контрактов</th><td>{{ 'Требуется' if c.needs_experience else 'Не требуется' }}</td></tr>
+    <tr><th>СМП-льгота</th><td>{{ 'Да' if c.needs_smp else 'Нет' }}</td></tr>
+  </table>
+  {% endif %}
+
+  {% if ai.deadlines %}
+  <h3 style="font-size:1rem;margin:1rem 0 .5rem;font-weight:600;">Сроки</h3>
+  <table>
+    {% for d in ai.deadlines %}
+    <tr><th style="width:40%;color:var(--text-muted);font-weight:600;padding:.45rem .5rem;border-bottom:1px solid var(--border);text-align:left;">{{ d.event }}</th><td style="padding:.45rem .5rem;border-bottom:1px solid var(--border);">{{ d.deadline }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+
+  {% if ai.penalties %}
+  {% set p = ai.penalties %}
+  {% if p.delivery_penalty or p.quality_penalty or p.other_penalties %}
+  <h3 style="font-size:1rem;margin:1rem 0 .5rem;font-weight:600;">Штрафы</h3>
+  <table>
+    {% if p.delivery_penalty %}<tr><th style="width:40%;color:var(--text-muted);font-weight:600;padding:.45rem .5rem;border-bottom:1px solid var(--border);text-align:left;">Просрочка поставки</th><td style="padding:.45rem .5rem;border-bottom:1px solid var(--border);">{{ p.delivery_penalty }}</td></tr>{% endif %}
+    {% if p.quality_penalty %}<tr><th>Некачественный товар</th><td>{{ p.quality_penalty }}</td></tr>{% endif %}
+    {% if p.other_penalties %}<tr><th>Другое</th><td>{{ p.other_penalties }}</td></tr>{% endif %}
+  </table>
+  {% endif %}
+  {% endif %}
+</div>
+{% endif %}
+
+{% if attachments %}
+<div class="card mb-5">
+  <h2 class="font-bold mb-3" style="color: var(--brand);">Документация</h2>
+  <div class="space-y-2">
+    {% for att in attachments %}
+    <div class="flex items-center gap-2 py-1 px-2 rounded" style="background: var(--surface-2);">
+      <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+      <a href="{{ att.url }}" target="_blank" class="text-sm font-medium flex-1 truncate" style="color: var(--brand); text-decoration: none;">{{ att.name }}</a>
+      <a href="{{ att.url }}" target="_blank" class="btn-sm text-xs">Скачать</a>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% if note_lines %}
+<div class="card mb-5">
+  <h2 class="font-bold mb-3" style="color: var(--brand);">История и заметки</h2>
+  <ul style="font-size:.9rem;">
+    {% for line in note_lines %}
+    <li>{{ line }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div style="margin-top:1.5rem;border-top:1px solid var(--border);padding-top:1rem;font-size:.8rem;color:var(--text-muted);">
+  МосПоставка помогатор
+</div>
+{% endblock %}

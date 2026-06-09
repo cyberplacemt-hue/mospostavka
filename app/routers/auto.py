@@ -13,16 +13,21 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, StreamingResponse
-from fastapi.templating import Jinja2Templates
-
-from app.services import ausn, document_parser, groq_ai, notice_fetcher
-
-router = APIRouter()
-TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
-templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
-log = logging.getLogger(__name__)
+from fastapi import APIRouter, Form, HTTPException, Request
+
+from fastapi.responses import HTMLResponse, StreamingResponse
+
+from app.template_engine import templates
+
+
+
+from app.services import ausn, db, document_parser, gigachat_ai, notice_fetcher
+
+
+
+router = APIRouter()
+
+log = logging.getLogger(__name__)
 
 MAX_ZIP_BYTES = 200 * 1024 * 1024
 
@@ -90,16 +95,25 @@ async def lookup(
     ai_source = None
     calc_error = None
 
-    has_emp = has_employees in ("on", "true", "1", "yes")
-    if entity not in ("ip", "ooo"):
-        entity = "ip"
-
-    try:
-        notice = await notice_fetcher.fetch_notice(reg_number)
-    except notice_fetcher.NoticeFetchError as exc:
-        error = str(exc)
-
-    if notice and notice.get("nmck", 0) > 0:
+    has_emp = has_employees in ("on", "true", "1", "yes")
+    form_data = await request.form()
+    add_to_pipeline_flag = form_data.get("add_to_pipeline") in ("on", "true", "1", "yes")
+
+    if entity not in ("ip", "ooo"):
+        entity = "ip"
+
+    try:
+        notice = await notice_fetcher.fetch_notice(reg_number)
+    except notice_fetcher.NoticeFetchError as exc:
+        error = str(exc)
+
+    pipeline_msg = None
+    if notice and add_to_pipeline_flag:
+        # Сохраняем или обновляем в pipeline
+        await asyncio.to_thread(db.save_tender, notice)
+        pipeline_msg = f"Извещение {reg_number} добавлено в «Мои тендеры»"
+
+    if notice and notice.get("nmck", 0) > 0:
         nmck = _d(notice["nmck"])
         disc = _d(discount_pct or "5", Decimal("5"))
         if disc < 0 or disc > 99:
@@ -148,33 +162,29 @@ async def lookup(
         text_for_ai = _collect_text(notice)
         if text_for_ai.strip():
             try:
-                ai_result = await groq_ai.analyze_tz(text_for_ai)
-                ai_source = "groq" if not ai_result.get("_fallback") else "fallback"
-            except groq_ai.GroqError as exc:
-                log.warning("GroqError: %s — используем эвристику", exc)
-                ai_result = groq_ai.heuristic_fallback(text_for_ai)
-                ai_source = "fallback"
-            except groq_ai.AIError as exc:
-                log.warning("AIError: %s — используем эвристику", exc)
-                ai_result = groq_ai.heuristic_fallback(text_for_ai)
-                ai_source = "fallback"
-
-    return templates.TemplateResponse(
-        "auto_result.html",
-        {
-            "request": request,
-            "notice": notice,
-            "error": error,
-            "economics": economics,
-            "break_even": break_even,
-            "strategy": strategy,
-            "regime": regime,
-            "ai_result": ai_result,
-            "ai_source": ai_source,
-            "discount_pct": discount_pct,
-            "calc_error": calc_error,
-        },
-    )
+                ai_result = await gigachat_ai.analyze_tz(text_for_ai)
+            except gigachat_ai.AIError as exc:
+                log.warning("AIError: %s — используем эвристику", exc)
+                ai_result = gigachat_ai.heuristic_fallback(text_for_ai)
+                ai_source = "fallback"
+
+    return templates.TemplateResponse(
+        "auto_result.html",
+        {
+            "request": request,
+            "notice": notice,
+            "error": error,
+            "economics": economics,
+            "break_even": break_even,
+            "strategy": strategy,
+            "regime": regime,
+            "ai_result": ai_result,
+            "ai_source": ai_source,
+            "discount_pct": discount_pct,
+            "calc_error": calc_error,
+            "pipeline_msg": pipeline_msg,
+        },
+    )
 
 
 def _collect_text(notice: dict) -> str:
@@ -285,7 +295,7 @@ async def download_all(reg_number: str):
                     summary.append(f"  [OK] {final_name} ({len(resp.content) // 1024} КБ)")
                 except Exception as exc:
                     log.warning("download_all: не удалось скачать %s: %s", name, exc)
-                    summary.append(f"  [ОШИБКА] {name}: {exc}")
+                    summary.append(f"  [ОШИБКА] {name}: не удалось скачать")
 
             if ok_count == 0:
                 raise HTTPException(502, "Не удалось скачать ни одного файла с zakupki.gov.ru")

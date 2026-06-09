@@ -2,7 +2,7 @@
 {% block content %}
 <h1 class="text-2xl font-bold mb-4 flex items-center gap-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a8 8 0 0 0-8 8c0 3.4 2 6.1 5 7.4V20h6v-2.6c3-1.3 5-4 5-7.4a8 8 0 0 0-8-8z"/><line x1="9" y1="22" x2="15" y2="22"/></svg> AI-разбор техзадания</h1>
 <p class="text-slate-600 mb-6 text-sm">
-  Загрузите PDF/DOCX/TXT с техническим заданием или вставьте текст. AI выдаст резюме,
+  Загрузите PDF/DOC/DOCX/TXT с техническим заданием или вставьте текст. AI выдаст резюме,
   найдёт скрытые требования, ловушки и подготовит черновик заявки.
 </p>
 
@@ -10,8 +10,8 @@
       hx-post="/tz/analyze" hx-target="#result" hx-encoding="multipart/form-data"
       hx-indicator="#tz-spinner">
   <div class="card">
-    <label class="label" for="file">Файл с ТЗ (PDF / DOCX / TXT)</label>
-    <input class="input" type="file" name="file" id="file" accept=".pdf,.docx,.txt">
+    <label class="label" for="file">Файл с ТЗ (PDF / DOC / DOCX / TXT)</label>
+    <input class="input" type="file" name="file" id="file" accept=".pdf,.doc,.docx,.txt">
 
     <div class="my-4 text-center text-slate-400 text-sm">или</div>
 
@@ -19,33 +19,69 @@
     <textarea class="input font-mono text-sm" name="text" id="text" rows="10"
               placeholder="Вставьте сюда текст техзадания, описание объекта закупки, требования..."></textarea>
 
-    <div class="grid grid-cols-2 gap-3 mt-4">
-      <label class="flex flex-col gap-1">
-        <span class="text-xs font-semibold" style="color:var(--text-secondary);">Отрасль / тип закупки</span>
-        <select name="industry" class="input text-sm">
-          <option value="general">Общие (любая отрасль)</option>
-          <option value="medical">Медицина / фарма</option>
-          <option value="it">IT / телеком</option>
-          <option value="construction">Строительство / ремонт</option>
-          <option value="furniture">Мебель / интерьер</option>
-        </select>
-      </label>
-      <label class="flex flex-col gap-1">
-        <span class="text-xs font-semibold" style="color:var(--text-secondary);">Глубина анализа</span>
-        <select name="depth" class="input text-sm">
-          <option value="quick">Быстрый (вердикт + топ-риски)</option>
-          <option value="standard" selected>Стандартный (полный)</option>
-          <option value="deep">Глубокий (все детали + стратегия)</option>
-        </select>
-      </label>
-    </div>
-
-    <div class="mt-4 flex gap-3 items-center">
-      <button class="btn" type="submit">Разобрать</button>
+    <input type="hidden" name="industry" value="general">
+    <input type="hidden" name="depth" value="standard">
+    <div class="mt-4 flex gap-3 items-center flex-wrap">
+      <button class="btn w-full sm:w-auto" type="submit">Разобрать</button>
       <span id="tz-spinner" class="htmx-indicator text-sm text-slate-500">AI анализирует...</span>
+      <span id="draft-note" class="text-xs text-slate-400 hidden">Черновик восстановлен</span>
     </div>
   </div>
 </form>
+
+<script>
+(function() {
+  var industryEl = document.querySelector('[name="industry"]');
+  var depthEl = document.querySelector('[name="depth"]');
+  var fileEl = document.getElementById('file');
+  var note = document.getElementById('draft-note');
+  function save() {
+    var data = {
+      text: textEl ? textEl.value : '',
+      industry: industryEl ? industryEl.value : '',
+      depth: depthEl ? depthEl.value : '',
+      fileName: fileEl && fileEl.files[0] ? fileEl.files[0].name : ''
+    };
+    localStorage.setItem(key, JSON.stringify(data));
+  }
+  var timer;
+  function debouncedSave() {
+    clearTimeout(timer);
+    timer = setTimeout(save, 500);
+  }
+  if (textEl) textEl.addEventListener('input', debouncedSave);
+  document.querySelectorAll('[name="industry"]').forEach(function(r){r.addEventListener('change',debouncedSave)});
+  document.querySelectorAll('[name="depth"]').forEach(function(r){r.addEventListener('change',debouncedSave)});
+  if (fileEl) fileEl.addEventListener('change', debouncedSave);
+  // restore
+  var raw = localStorage.getItem(key);
+  if (raw) {
+    try {
+      var d = JSON.parse(raw);
+      if (textEl && d.text) { textEl.value = d.text; }
+      if (industryEl && d.industry) {
+        var ir=document.querySelector('[name="industry"][value="'+d.industry+'"]');
+        if(ir)ir.checked=true;
+      }
+      if (depthEl && d.depth) {
+        var dr=document.querySelector('[name="depth"][value="'+d.depth+'"]');
+        if(dr)dr.checked=true;
+      }
+      if (fileEl && d.fileName) { fileEl.title = 'Ранее выбран: ' + d.fileName; }
+      if (note) note.classList.remove('hidden');
+      // re-run toggle in case depth restored to quick
+      var ev = document.createEvent('Event'); ev.initEvent('change', true, true);
+      var dr2 = document.querySelector('[name="depth"]:checked');
+      if(dr2) dr2.dispatchEvent(ev);
+    } catch(e) {}
+  }
+  // clear on submit
+  var form = textEl && textEl.closest('form');
+  if (form) {
+    form.addEventListener('submit', function() { localStorage.removeItem(key); });
+  }
+})();
+</script>
 
 <div id="result" class="mt-6"></div>
 {% endblock %}

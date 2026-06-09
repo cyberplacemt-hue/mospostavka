@@ -1,4 +1,4 @@
-{% if result.results %}
+{% if result.results or result.archive_count > 0 %}
 <script>
 function goAuto(reg) {
   window.location.href = '/auto/?reg_number=' + encodeURIComponent(reg);
@@ -7,64 +7,253 @@ function addPipeline(reg) {
   fetch('/pipeline/add', {
     method: 'POST',
     headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    credentials: 'same-origin',
     body: 'reg_number=' + encodeURIComponent(reg)
-  }).then(() => {
+  }).then(function(r) {
     var btn = document.getElementById('pl-btn-' + reg);
-    if (btn) { btn.textContent = 'Добавлено'; btn.disabled = true; }
+    if (btn) {
+      if (r.ok) {
+        btn.textContent = 'Добавлено';
+        btn.disabled = true;
+        btn.style.background = '#dcfce7';
+        btn.style.color = '#166534';
+      } else {
+        btn.textContent = 'Ошибка';
+        btn.style.background = '#fee2e2';
+        btn.style.color = '#991b1b';
+        setTimeout(function() { btn.textContent = 'Мои тендеры'; btn.style.background = ''; btn.style.color = ''; }, 2000);
+      }
+    }
   });
 }
+function loadMoreSearch(nextPage) {
+  var q = document.getElementById('query').value;
+  var pf = document.getElementById('price_from').value || '';
+  var pt = document.getElementById('price_to').value || '';
+  var rc = document.getElementById('region_code').value || '';
+  var pd = document.getElementById('period_days').value || '14';
+  var sb = document.getElementById('sort_by').value || 'newest';
+  var okpd = document.getElementById('okpd2').value || '';
+  var hs = document.getElementById('hide_stale').checked ? 'on' : '';
+  var he = document.getElementById('hide_expired').checked ? 'on' : '';
+  var wrapper = document.getElementById('load-more-wrapper');
+  if (wrapper) wrapper.innerHTML = '<span class="text-sm" style="color:var(--text-muted);">Загружаем...</span>';
+  fetch('/search/more', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    credentials: 'same-origin',
+    body: 'query=' + encodeURIComponent(q) +
+          '&price_from=' + encodeURIComponent(pf) +
+          '&price_to=' + encodeURIComponent(pt) +
+          '&region_code=' + encodeURIComponent(rc) +
+          '&period_days=' + encodeURIComponent(pd) +
+          '&sort_by=' + encodeURIComponent(sb) +
+          '&okpd2=' + encodeURIComponent(okpd) +
+          '&hide_stale=' + encodeURIComponent(hs) +
+          '&hide_expired=' + encodeURIComponent(he) +
+          '&page=' + nextPage
+  }).then(function(r) {
+    if (!r.ok) return;
+    return r.text();
+  }).then(function(html) {
+    if (!html) return;
+    var list = document.getElementById('search-list');
+    var wrapper = document.getElementById('load-more-wrapper');
+    if (wrapper) wrapper.remove();
+    list.insertAdjacentHTML('beforeend', html);
+  });
+}
+function expandPeriod() {
+  var sel = document.getElementById('period_days');
+  sel.value = '0';
+  document.getElementById('hide_stale').checked = false;
+  document.getElementById('hide_expired').checked = false;
+  document.getElementById('okpd2').value = '';
+  document.getElementById('search-form').dispatchEvent(new Event('submit', {cancelable: true}));
+}
 </script>
-<p class="text-sm mb-3" style="color: var(--text-secondary);">
-  Найдено <b>{{ result.total }}</b> закупок по запросу «{{ result.query }}»
-</p>
 
-<div class="space-y-3">
-  {% for item in result.results %}
-  <div class="card-flat">
-    <div class="flex items-start justify-between gap-3 flex-wrap">
-      <div class="flex-1 min-w-0">
-        <div class="font-bold text-sm mb-1">{{ item.title }}</div>
-        <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs" style="color: var(--text-muted);">
-          <span>
-            {% if item.url %}
-            <a href="{{ item.url }}" target="_blank" style="color: var(--brand);" class="underline font-mono">{{ item.reg_number }}</a>
-            {% else %}
-            <code class="font-mono">{{ item.reg_number }}</code>
-            {% endif %}
-          </span>
-          <span>{{ item.law }}</span>
-          <span>{{ item.status }}</span>
-        </div>
-        {% if item.customer %}
-        <div class="text-xs mt-1" style="color: var(--text-secondary);">{{ item.customer }}</div>
+<div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+  <p class="text-sm" style="color: var(--text-secondary);">
+     Найдено <b>{{ result.fresh_count }}</b> актуальных закупок по запросу «{{ result.query }}»
+     {% if result.source == 'eis' %}
+     <span class="dot dot-green"></span><span class="text-xs" style="color: #059669;">ЕИС API</span>
+     {% elif result.source == 'scraping' %}
+     <span class="dot dot-amber"></span><span class="text-xs" style="color: #d97706;">zakupki.gov.ru</span>
+     {% endif %}
+     {% if result.region_code and regions.get(result.region_code) %}
+     <span style="color:var(--brand);">· {{ regions[result.region_code] }}</span>
+     {% endif %}
+     {% if result.price_from or result.price_to %}
+     <span>·
+       {% if result.price_from %}от {{ "{:,.0f}".format(result.price_from).replace(',', ' ') }} ₽{% endif %}
+       {% if result.price_to %}до {{ "{:,.0f}".format(result.price_to).replace(',', ' ') }} ₽{% endif %}
+     </span>
+     {% endif %}
+  </p>
+  {% if result.archive_count > 0 %}
+  <p class="text-xs" style="color: var(--text-muted);">
+    Ещё {{ result.archive_count }} архивных (скрыты)
+  </p>
+  {% endif %}
+</div>
+
+{% if result.results %}
+<div id="search-list" class="space-y-3">
+{% for item in result.results %}
+<div class="card-flat">
+  <div class="flex items-start justify-between gap-3 flex-wrap">
+    <div class="flex-1 min-w-0">
+      <div class="font-bold text-sm mb-1">
+        {{ item.title }}
+        {% if item.get("_status_label") == "active" %}
+        <span class="text-xs font-normal px-1.5 py-0.5 rounded" style="background:#dcfce7;color:#166534;">актуально</span>
+        {% elif item.get("_status_label") == "in_progress" %}
+        <span class="text-xs font-normal px-1.5 py-0.5 rounded" style="background:#fef3c7;color:#92400e;">рассмотрение</span>
+        {% elif item.get("_status_label") == "stale" %}
+        <span class="text-xs font-normal px-1.5 py-0.5 rounded" style="background:#fee2e2;color:#991b1b;">завершено</span>
         {% endif %}
       </div>
-      <div class="text-right flex-shrink-0">
-        {% if item.price > 0 %}
-        <div class="font-bold">{{ "{:,.2f}".format(item.price).replace(',', ' ') }} &#8381;</div>
-        {% else %}
-        <div style="color: var(--text-muted);">&mdash;</div>
+      <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs" style="color: var(--text-muted);">
+        <span>
+          {% if item.url %}
+          <a href="{{ item.url }}" target="_blank" style="color: var(--brand);" class="underline font-mono">{{ item.reg_number }}</a>
+          {% else %}
+          <code class="font-mono">{{ item.reg_number }}</code>
+          {% endif %}
+        </span>
+        <span>{{ item.law }}</span>
+        {% if item.status %}
+        <span>{{ item.status }}</span>
         {% endif %}
-        {% if item.deadline or item.date %}
-        <div class="text-xs mt-1" style="color: var(--text-muted);">Срок: {{ item.deadline or item.date }}</div>
+        {% if item.region %}
+        <span>{{ item.region }}</span>
+        {% endif %}
+        {% if item.date %}
+        <span>Размещено: {{ item.date }}</span>
         {% endif %}
       </div>
+      {% if item.customer %}
+      <div class="text-xs mt-1" style="color: var(--text-secondary);">{{ item.customer }}</div>
+      {% endif %}
     </div>
-    <div class="mt-2 flex gap-2">
-      <button data-reg="{{ item.reg_number }}" onclick="goAuto(this.dataset.reg)"
-              class="btn text-sm">Разобрать</button>
-      <button id="pl-btn-{{ item.reg_number }}" data-reg="{{ item.reg_number }}"
-              onclick="addPipeline(this.dataset.reg)"
-              class="btn-sm text-sm">Мои тендеры</button>
+    <div class="text-right flex-shrink-0">
+      {% if item.price > 0 %}
+      <div class="font-bold">{{ "{:,.2f}".format(item.price).replace(',', ' ') }} &#8381;</div>
+      {% else %}
+      <div style="color: var(--text-muted);">&mdash;</div>
+      {% endif %}
+      {% if item.deadline %}
+      <div class="text-xs mt-1" style="color: var(--text-muted);">
+        Дедлайн: {{ item.deadline }}
+      </div>
+      {% elif item.date %}
+      <div class="text-xs mt-1" style="color: var(--text-muted);">
+        {{ item.date }}
+      </div>
+      {% endif %}
     </div>
   </div>
-  {% endfor %}
+  <div class="mt-2 flex gap-2 flex-wrap">
+    <button data-reg="{{ item.reg_number }}" onclick="goAuto(this.dataset.reg)"
+            class="btn text-sm">Разобрать</button>
+    <button id="pl-btn-{{ item.reg_number }}" data-reg="{{ item.reg_number }}"
+            onclick="addPipeline(this.dataset.reg)"
+            class="btn-sm text-sm">Мои тендеры</button>
+  </div>
 </div>
+{% endfor %}
+
+{% if result.has_more %}
+<div id="load-more-wrapper" class="text-center mt-4">
+  <button class="btn" onclick="loadMoreSearch({{ result.page + 1 }})">Показать ещё</button>
+  <p class="text-xs mt-2" style="color: var(--text-muted);">Страница {{ result.page }}</p>
+</div>
+{% elif result.fresh_count > 0 %}
+<p class="text-xs text-center mt-3" style="color: var(--text-muted);">Все актуальные результаты загружены</p>
+{% endif %}
+</div>
+
+{% elif result.archive_count > 0 %}
+<div class="card text-center" style="color: var(--text-secondary);">
+  <div style="margin-bottom: 12px;">
+    По текущим фильтрам новых активных закупок не найдено.
+  </div>
+  <div class="text-sm mb-3" style="color: var(--text-muted);">
+    Найдено {{ result.archive_count }} архивных/завершённых закупок.
+    Можно расширить период или показать архивные.
+  </div>
+  <button class="btn text-sm" onclick="expandPeriod()">Показать все закупки</button>
+</div>
+
 {% else %}
-<div class="card text-center" style="color: var(--text-muted);">
-  {% if result.query %}
+<div class="card text-center" style="color: var(--text-secondary);">
+  {% if result.error %}
+    <div class="text-base font-semibold mb-3" style="color: var(--danger);">{{ result.error }}</div>
+    {% if result.error_category == "no_connection" %}
+    <div class="text-sm" style="color: var(--text-muted);">
+      Проверьте подключение к сети. Если интернет работает — сайт zakupki.gov.ru может быть временно недоступен.
+    </div>
+    {% elif result.error_category == "timeout" %}
+    <div class="text-sm" style="color: var(--text-muted);">
+      Сервер загружен или соединение медленное. Попробуйте повторить через минуту.
+    </div>
+    {% elif result.error_category == "site_error" %}
+    <div class="text-sm" style="color: var(--text-muted);">
+      Сайт закупок вернул ошибку. Обычно это проходит через несколько минут.
+    </div>
+    {% elif result.error_category == "eis_token" or result.error_category == "eis_gost" or result.error_category == "eis_unavailable" %}
+    <a href="/settings" class="btn text-sm" style="margin-top: 8px;">Открыть настройки ЕИС</a>
+    <div class="text-sm" style="color: var(--text-muted); margin-top: 6px;">
+      {% if result.error_category == "eis_token" %}
+      Укажите действующий токен ЕИС в разделе «ЕИС API».
+      {% elif result.error_category == "eis_gost" %}
+      Запустите ГОСТ-TLS прокси (stunnel-msspi) в разделе «ЕИС API / ГОСТ».
+      {% else %}
+      Проверьте КриптоПро CSP и stunnel-msspi в разделе «ЕИС API / ГОСТ».
+      {% endif %}
+    </div>
+    {% endif %}
+  {% elif result.query %}
     По запросу «{{ result.query }}» закупок не найдено.
-    Попробуйте другие ключевые слова.
+    Попробуйте другие ключевые слова, увеличьте период или снимите фильтры.
+  {% else %}
+    Введите ключевые слова для поиска.
+  {% endif %}
+</div>
+{% endif %}
+
+{% else %}
+<div class="card text-center" style="color: var(--text-secondary);">
+  {% if result.error %}
+    <div class="text-base font-semibold mb-3" style="color: var(--danger);">{{ result.error }}</div>
+    {% if result.error_category == "no_connection" %}
+    <div class="text-sm" style="color: var(--text-muted);">
+      Проверьте подключение к сети. Если интернет работает — сайт zakupki.gov.ru может быть временно недоступен.
+    </div>
+    {% elif result.error_category == "timeout" %}
+    <div class="text-sm" style="color: var(--text-muted);">
+      Сервер загружен или соединение медленное. Попробуйте повторить через минуту.
+    </div>
+    {% elif result.error_category == "site_error" %}
+    <div class="text-sm" style="color: var(--text-muted);">
+      Сайт закупок вернул ошибку. Обычно это проходит через несколько минут.
+    </div>
+    {% elif result.error_category == "eis_token" or result.error_category == "eis_gost" or result.error_category == "eis_unavailable" %}
+    <a href="/settings" class="btn text-sm" style="margin-top: 8px;">Открыть настройки ЕИС</a>
+    <div class="text-sm" style="color: var(--text-muted); margin-top: 6px;">
+      {% if result.error_category == "eis_token" %}
+      Укажите действующий токен ЕИС в разделе «ЕИС API».
+      {% elif result.error_category == "eis_gost" %}
+      Запустите ГОСТ-TLS прокси (stunnel-msspi) в разделе «ЕИС API / ГОСТ».
+      {% else %}
+      Проверьте КриптоПро CSP и stunnel-msspi в разделе «ЕИС API / ГОСТ».
+      {% endif %}
+    </div>
+    {% endif %}
+  {% elif result.query %}
+    По запросу «{{ result.query }}» закупок не найдено.
+    Попробуйте другие ключевые слова, увеличьте период или снимите фильтры.
   {% else %}
     Введите ключевые слова для поиска.
   {% endif %}

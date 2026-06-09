@@ -2,13 +2,12 @@
 {% block title %}Поиск закупок{% endblock %}
 {% block content %}
 <h1 class="text-2xl font-bold mb-4 flex items-center gap-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg> Поиск закупок по ключевым словам</h1>
-<p class="text-slate-600 mb-6 text-sm">
-  Введите ключевые слова (например, «медицинское оборудование», «аптечка», «дефибриллятор»)
-  — поиск пройдёт по реестру закупок zakupki.gov.ru.
+<p class="text-sm mb-6" style="color: var(--text-secondary);">
+  Новые тендеры показываются первыми. Фильтры сохраняются между сессиями.
 </p>
 
-<form hx-post="/search/find" hx-target="#result" hx-indicator="#sp" class="card">
-  <div class="flex gap-3 items-end">
+<form id="search-form" hx-post="/search/find" hx-target="#result" hx-indicator="#sp" class="card">
+  <div class="flex gap-3 items-end mb-4">
     <div class="flex-1">
       <label class="label" for="query">Ключевые слова</label>
       <input class="input" name="query" id="query" required
@@ -16,7 +15,73 @@
     </div>
     <button class="btn" type="submit">Найти</button>
   </div>
-  <span id="sp" class="htmx-indicator text-sm text-slate-500">Ищем закупки...</span>
+
+  <div class="grid md:grid-cols-3 gap-3 mb-3">
+    <div>
+      <label class="label" for="region_code">Регион</label>
+      <select class="input" name="region_code" id="region_code">
+        {% for code, name in regions.items() %}
+        <option value="{{ code }}"{% if settings.region_code == code %} selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="label" for="price_from">Цена от, ₽</label>
+      <input class="input" name="price_from" id="price_from" type="number" min="0" step="1000" placeholder="0">
+    </div>
+    <div>
+      <label class="label" for="price_to">Цена до, ₽</label>
+      <input class="input" name="price_to" id="price_to" type="number" min="0" step="1000" placeholder="без ограничения">
+    </div>
+  </div>
+
+  <div class="grid md:grid-cols-5 gap-3">
+    <div>
+      <label class="label" for="period_days">Период</label>
+      <select class="input" name="period_days" id="period_days">
+        {% for code, name in period_options.items() %}
+        <option value="{{ code }}"{% if settings.period_days == code %} selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="label" for="sort_by">Сортировка</label>
+      <select class="input" name="sort_by" id="sort_by">
+        {% for code, name in sort_options.items() %}
+        <option value="{{ code }}"{% if settings.sort_by == code %} selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="label" for="okpd2">ОКПД2 / КПГЗ</label>
+      <select class="input" name="okpd2" id="okpd2">
+        {% for code, name in okpd2_groups.items() %}
+        <option value="{{ code }}"{% if settings.okpd2 == code %} selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="flex items-end">
+      <label class="flex items-center gap-2 text-sm cursor-pointer" style="color: var(--text-secondary);">
+        <input type="hidden" name="hide_stale" value="off">
+        <input type="checkbox" name="hide_stale" id="hide_stale" value="on"
+               {% if settings.hide_stale %}checked{% endif %}
+               class="w-4 h-4 accent-[var(--brand)]">
+        Скрывать завершённые
+      </label>
+    </div>
+    <div class="flex items-end">
+      <label class="flex items-center gap-2 text-sm cursor-pointer" style="color: var(--text-secondary);">
+        <input type="hidden" name="hide_expired" value="off">
+        <input type="checkbox" name="hide_expired" id="hide_expired" value="on"
+               {% if settings.hide_expired %}checked{% endif %}
+               class="w-4 h-4 accent-[var(--brand)]">
+        Скрывать просроченные
+      </label>
+    </div>
+  </div>
+
+  <input type="hidden" name="page" id="search-page" value="1">
+  <span id="sp" class="htmx-indicator text-sm" style="color: var(--text-muted);">Ищем закупки...</span>
 </form>
 
 <div id="result" class="mt-6"></div>

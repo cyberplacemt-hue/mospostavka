@@ -1,144 +1,165 @@
-# 🎯 Tender Cockpit
+# МосПоставка помогатор
 
-Веб-приложение для ИП на АУСН, занимающегося госзакупками медоборудования.
+Веб-приложение для ИП и ООО, участвующих в госзакупках РФ (44-ФЗ, 223-ФЗ). Основной фокус — медицинские поставки (расходники, оборудование, аптечки, ИВЛ), но работает с любыми отраслями.
 
-## 🚀 Что умеет
+## Возможности
 
-1. **⚡ Авто-разбор по номеру извещения** — вводите 19-значный номер закупки, всё подтягивается само:
-   - НМЦК, заказчик (ИНН), объект, ОКПД2, сроки, обеспечения
-   - ссылки на документацию из карточки
+1. **Авто-разбор по номеру извещения** — введите реестровый номер закупки (19 цифр для 44-ФЗ, 11 для 223-ФЗ):
+   - автоматически подтягиваются НМЦК, заказчик, ИНН, ОКПД2, сроки, обеспечения
+   - ссылки на документацию из карточки zakupki.gov.ru
    - сразу: расчёт маржи + AI-разбор рисков
-2. **🧠 AI-разбор техзадания** — загрузка PDF/DOCX → резюме, ловушки (лицензии, РУ Росздравнадзора, ПП-616/617), чек-лист документов, черновик заявки.
-3. **🔎 Анализ заказчика и конкурентов** по ИНН — история контрактов, средний дисконт, любимые поставщики, ОКПД2.
-4. **📊 Калькулятор маржи (АУСН)** — налог 8% / 20% / мин.3%, обеспечения, точка безубытка, шаги аукциона.
+2. **AI-разбор техзадания** — загрузка PDF/DOC/DOCX/TXT → резюме, скрытые ловушки (лицензии, РУ Росздравнадзора, ПП-616/617/878), чек-лист документов.
+3. **Анализ заказчика и конкурентов** по ИНН — история контрактов с zakupki.gov.ru, средний дисконт, любимые поставщики, ОКПД2.
+4. **Калькулятор маржи** — поддержка АУСН, УСН, ОСНО; расчёт налогов, точки безубытка, шагов аукциона.
+5. **Твои Тендеры (Pipeline/CRM)** — канбан по статусам: Найдена → Анализ → Подал → Выиграл → Поставил. Отслеживание дедлайнов, AI-анализ, экспорт отчётов и Excel.
+6. **Каталог товаров** — сохранение типовых товаров с ОКПД2, себестоимостью и логистикой для быстрого расчёта.
+7. **Трекер доходов** — контроль лимита 60 млн ₽/год для УСН.
+8. **Поиск закупок** — по ключевым словам по реестру zakupki.gov.ru.
+9. **Email-уведомления** — SMTP-рассылка о срочных дедлайнах (≤1 день, 2–3 дня) и автопоиск.
 
-## 📦 Установка на VPS Ubuntu 24.04 (sweb.ru и любой другой)
+## Стек
 
-### Шаг 1. Загрузить файлы на сервер
+- Python 3.14, FastAPI, Jinja2, HTMX, Tailwind CSS (CDN)
+- SQLite (wal-mode, thread-local connections)
+- GigaChat API (Сбер) — AI-разбор извещений и ТЗ
+- Nginx + Let's Encrypt (для VPS-установки)
+- PyInstaller — portable `.exe` для Windows
 
-Подключитесь к VPS (через веб-консоль sweb.ru или SSH) и выполните:
+## API-ключи
 
-```bash
-cd /tmp
-wget https://example.com/tender-cockpit.zip   # или загрузите zip любым удобным способом
-unzip tender-cockpit.zip
-cd tender-cockpit
+| Ключ | Зачем | Где получить |
+|------|-------|--------------|
+| `GIGACHAT_AUTH_KEY` | AI-разбор через GigaChat (Сбер) | [developers.sber.ru/giga-chat](https://developers.sber.ru/giga-chat) |
+| `EIS_TOKEN` | SOAP API ЕИС (поиск по региону через ГОСТ-TLS) | [pmd.zakupki.gov.ru](https://pmd.zakupki.gov.ru/) |
+| `TELEGRAM_BOT_TOKEN` | Telegram-бот «Тендер-радар» (опционально) | [@BotFather](https://t.me/BotFather) |
+
+Без ключа AI работает в режиме эвристики (keyword matching).
+Без `EIS_TOKEN` поиск работает через scraping zakupki.gov.ru.
+
+## ЕИС API через ГОСТ-TLS
+
+Поиск по региону работает через SOAP API ЕИС (`getDocsIP`), который доступен только по ГОСТ-TLS.
+
+### Архитектура
+
+```
+Python (httpx) → localhost:8080 → stunnel-msspi.exe (SSPI/msspi) → int44.zakupki.gov.ru:443
 ```
 
-> Если у вас нет прямой ссылки — скачайте zip через панель sweb (раздел «Файлы»),
-> либо передайте через SFTP/scp/Filezilla.
+### Требования
 
-### Шаг 2. Запустить установщик одной командой
+1. **КриптоПро CSP 5.0+** — [скачать бесплатно](https://www.cryptopro.ru/products/csp/downloads). Лицензия **не нужна** для одностороннего клиентского ГОСТ-TLS.
+2. **stunnel-msspi.exe** — [скачать с GitHub](https://github.com/CryptoPro/stunnel-msspi/releases) (stunnel-5.77-cpro-0.75 amd64). Положить в `stunnel\` рядом с приложением или указать путь в Настройках.
+3. **EIS-токен** — получить на [pmd.zakupki.gov.ru](https://pmd.zakupki.gov.ru/).
+
+### Настройка (один раз)
+
+1. Установить КриптоПро CSP 5.0+
+2. Открыть Настройки → ЕИС API → нажать **«Настроить ГОСТ»** (UAC-запрос)
+3. Перезагрузить компьютер
+4. Указать путь к `stunnel-msspi.exe` и EIS-токен → Сохранить
+5. Нажать **«Проверить»** — должен быть успешный ответ
+
+### Файлы
+
+- `stunnel/stunnel-msspi.exe` — ГОСТ-TLS прокси
+- `stunnel/stunnel.conf` — конфигурация stunnel
+- `app/services/stunnel_manager.py` — управление stunnel (start/stop/health)
+- `app/services/eis_api.py` — SOAP-клиент ЕИС
+
+## Локальная разработка
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate   # Windows
+pip install -r requirements.txt
+# создайте .env (опционально — ключ GigaChat)
+uvicorn app.main:app --reload --port 8082
+# открыть http://127.0.0.1:8082
+```
+
+## Установка на Windows (для пользователей)
+
+1. Скачайте `Setup_MosPostavka_130.exe` (~42 МБ)
+2. Запустите, следуйте мастеру установки
+3. На рабочем столе появится ярлык **«МосПоставка помогатор»**
+4. Кликните ярлык — откроется браузер с приложением (`http://127.0.0.1:8082`)
+5. Логин по умолчанию: `admin` / `admin` — система сразу потребует сменить пароль
+
+При установке в **Program Files** данные (база, `.env`, отчёты) хранятся в `%LOCALAPPDATA%\MosPostavka\` — это позволяет обновлять приложение без потери данных.
+
+Удаление: **Панель управления → Программы и компоненты → МосПоставка помогатор**.
+
+## Сборка из исходников (для разработчиков)
+
+```bash
+build.bat
+```
+
+Скрипт соберёт `.exe` и `Setup_MosPostavka_130.exe` (требуется Inno Setup 6+).
+Результаты попадут в `dist\` и `для зауска программы\`.
+
+## Установка на VPS (Ubuntu)
 
 ```bash
 sudo bash install.sh
 ```
 
-Скрипт спросит:
-
-- **домен** (например, `tender.example.ru`) — должен быть направлен A-записью на IP вашего VPS;
-- **e-mail** для Let's Encrypt;
-- **логин и пароль** для входа (Basic Auth);
-- **API-ключи** Groq и Clearspending (можно оставить пустыми, добавить позже).
-
-Дальше всё автоматически: ставит Python 3.12, nginx, certbot, systemd-сервис,
-получает SSL и поднимает приложение. Занимает 1-3 минуты.
-
-### Шаг 3. Открыть в браузере
-
-После установки скрипт покажет адрес. Например:
-```
-   Откройте: https://tender.example.ru/auto/
-   Логин:  admin
-   Пароль: (ваш)
-```
-
-## 🔑 API-ключи (бесплатные)
-
-| Ключ | Зачем | Где получить | Лимит |
-|------|-------|--------------|-------|
-| `GROQ_API_KEY` | AI-разбор ТЗ через Llama 3.3 70B | [console.groq.com/keys](https://console.groq.com/keys) | 1000 разборов/день |
-| `CLEARSPENDING_KEY` | Аналитика по ИНН и закупкам | [clearspending.ru/cabinet](https://clearspending.ru/cabinet) | 1000 запросов/мес |
-
-Можно прописать после установки:
-```bash
-sudo nano /opt/tender-cockpit/.env
-sudo systemctl restart tender-cockpit
-```
-
-## 🛠️ Управление сервисом
+Скрипт спросит домен, e-mail для Let's Encrypt, логин/пароль и ключи API.
 
 ```bash
-# Статус
+# Управление сервисом
 sudo systemctl status tender-cockpit
-
-# Просмотр логов
 sudo journalctl -u tender-cockpit -f
-
-# Перезапуск
 sudo systemctl restart tender-cockpit
-
-# Изменить .env
-sudo nano /opt/tender-cockpit/.env && sudo systemctl restart tender-cockpit
-
-# Сменить пароль входа
-sudo htpasswd /etc/nginx/.tender-cockpit.htpasswd admin
 ```
 
-## 🏗️ Стек
-
-- Python 3.12, FastAPI, Jinja2, HTMX, Tailwind (CDN)
-- SQLite не используется (всё хранится в памяти + .env)
-- Nginx + Basic Auth + Let's Encrypt SSL
-- systemd-сервис
-
-## 📂 Структура проекта
+## Структура проекта
 
 ```
-/opt/tender-cockpit/
-├── app/
-│   ├── main.py              # FastAPI app
-│   ├── routers/             # 4 модуля (auto, tz, contractor, calculator)
-│   ├── services/
-│   │   ├── ausn.py          # формулы налогов АУСН
-│   │   ├── notice_fetcher.py # получение карточки закупки по номеру
-│   │   ├── clearspending.py # клиент Госзатраты
-│   │   ├── groq_ai.py       # клиент Groq (AI)
-│   │   └── document_parser.py # извлечение текста из PDF/DOCX
-│   ├── templates/           # Jinja2 шаблоны
-│   └── static/
-├── requirements.txt
-├── install.sh               # установщик для Ubuntu
-├── start.sh                 # запуск без install.sh
-└── .env                     # ключи API (создаётся install.sh)
+app/
+├── main.py                 # FastAPI приложение, middleware, rate limiting
+├── routers/
+│   ├── auth.py             # авторизация (bcrypt, сессии 48ч)
+│   ├── auto.py             # авто-разбор извещения по номеру
+│   ├── calculator.py       # калькулятор маржи и аукциона
+│   ├── contractor.py       # анализ заказчика/конкурентов по ИНН
+│   ├── pipeline.py         # CRM: тендеры, статусы, дедлайны, экспорт
+│   ├── products.py         # каталог товаров с ОКПД2
+│   ├── revenue.py          # трекер доходов (лимит 60М)
+│   ├── search.py           # поиск закупок по ключевым словам
+│   ├── settings.py         # настройки SMTP и авто-поиска
+│   └── tz_analyzer.py      # AI-разбор ТЗ (с chunking для больших файлов)
+├── services/
+│   ├── ausn.py             # формулы налогов (АУСН/УСН/ОСНО)
+│   ├── auto_search.py      # фоновый авто-поиск закупок
+│   ├── cache.py            # in-memory TTL-кэш для HTTP
+│   ├── clearspending.py    # клиент реестра контрактов
+│   ├── db.py               # SQLite: тендеры, пользователи, товары, настройки
+│   ├── document_parser.py  # извлечение текста из PDF/DOC/DOCX/TXT
+│   ├── gigachat_ai.py      # клиент GigaChat API (Сбер)
+│   ├── inn_validator.py    # валидация ИНН
+│   ├── notice_fetcher.py   # получение карточки закупки (ClearSpending + zakupki HTML)
+│   ├── notifications.py    # SMTP-уведомления и APScheduler
+│   ├── paths.py            # portable-пути (PyInstaller-aware)
+│   ├── report_generator.py # генерация Excel/текстовых отчётов
+│   ├── search.py           # поисковый клиент zakupki.gov.ru
+│   ├── stunnel_manager.py  # управление stunnel-msspi (ГОСТ-TLS прокси)
+│   ├── eis_api.py          # SOAP-клиент ЕИС (getDocsIP)
+│   ├── telegram_bot.py     # scaffolding Telegram-бота (future радар)
+│   ├── tax_calculator.py   # расчёт налогов и маржи
+│   ├── text_utils.py       # утилиты для парсинга сумм
+│   └── tz_chunker.py       # chunking больших ТЗ для AI
+├── templates/              # Jinja2-шаблоны (dark mode, mobile-first)
+└── static/                 # статика
 ```
 
-## 🔄 Локальная разработка (на ПК)
+## Источники данных
 
-```bash
-python -m venv .venv
-source .venv/bin/activate    # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env         # пропишите ключи
-uvicorn app.main:app --reload --port 8080
-# открыть http://localhost:8080
-```
+- **ЕИС SOAP API** (приоритет) — поиск по региону через `getDocsIP` с ГОСТ-TLS (требуется КриптоПро CSP + stunnel-msspi)
+- **zakupki.gov.ru** (фоллбэк) — HTML-парсинг публичного реестра (без авторизации)
+- **clearspending.ru** API (внутренний, для карточки контракта)
 
-## 🧪 Откуда берутся данные о закупках
+## Лицензия
 
-- **Основной источник:** [clearspending.ru API](https://clearspending.ru/for-developers) — JSON.
-- **Резервный:** парсинг HTML-карточки с zakupki.gov.ru — без авторизации.
-
-> ⚠️ Портал `zakupki.gov.ru` иногда блокирует зарубежные IP. На российском
-> VPS (как ваш sweb) это не проблема — данные тянутся напрямую.
-
-## 📌 Что можно докрутить дальше
-
-- ✅ Telegram-бот «Тендер-радар» — мониторинг новых закупок по фильтрам.
-- ✅ Сохранение истории расчётов в SQLite.
-- ✅ Канбан-CRM по статусам тендеров (Найден → Подал → Выиграл → Поставил).
-- ✅ Экспорт «карточки тендера» в PDF.
-
-## 📜 Лицензия
-
-Используйте свободно. Данные «Госзатраты» — CC BY 4.0.
+Используйте свободно.

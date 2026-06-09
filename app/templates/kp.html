@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}Коммерческое предложение {{ reg_number }}{% endblock %}
+{% block content %}
+<div class="max-w-4xl mx-auto bg-white p-8 shadow-sm" style="border:1px solid #e2e8f0;" id="kp-page">
+  <div class="flex justify-between items-start mb-6">
+    <div>
+      <h1 class="text-xl font-bold mb-1">Коммерческое предложение</h1>
+      <div class="text-sm text-slate-500">№ КП-{{ reg_number[:10] }} от {{ date_str }}</div>
+    </div>
+    <div class="text-right text-sm text-slate-500">
+      <div class="font-semibold text-slate-700">МосПоставка помогатор</div>
+      <div>ИП _______________________</div>
+      <div>ИНН: ____________________</div>
+      <div>тел.: ____________________</div>
+    </div>
+  </div>
+
+  <div class="mb-6 text-sm">
+    <div class="font-semibold mb-1">Заказчик:</div>
+    <div>{{ customer_name or "_______________________________________________" }}</div>
+    {% if customer_inn %}<div class="text-slate-500 mt-0.5">ИНН: {{ customer_inn }}</div>{% endif %}
+  </div>
+
+  <div class="mb-4 text-sm">
+    <div class="font-semibold mb-1">Предмет закупки (реестровый номер {{ reg_number }}):</div>
+    <div class="p-3 rounded" style="background:#f8fafc;border:1px solid #e2e8f0;">
+      {{ title or "_______________________________________________" }}
+    </div>
+  </div>
+
+  <table class="w-full text-sm mb-6" style="border-collapse:collapse;">
+    <thead>
+      <tr style="background:#f1f5f9;">
+        <th style="border:1px solid #cbd5e1;padding:8px;text-align:left;width:8%;">№</th>
+        <th style="border:1px solid #cbd5e1;padding:8px;text-align:left;width:52%;">Наименование</th>
+        <th style="border:1px solid #cbd5e1;padding:8px;text-align:center;width:10%;">Ед.</th>
+        <th style="border:1px solid #cbd5e1;padding:8px;text-align:center;width:10%;">Кол-во</th>
+        <th style="border:1px solid #cbd5e1;padding:8px;text-align:right;width:10%;">Цена, ₽</th>
+        <th style="border:1px solid #cbd5e1;padding:8px;text-align:right;width:10%;">Сумма, ₽</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td style="border:1px solid #cbd5e1;padding:8px;">1</td>
+        <td style="border:1px solid #cbd5e1;padding:8px;">{{ title or "Товары/услуги по закупке" }}</td>
+        <td style="border:1px solid #cbd5e1;padding:8px;text-align:center;">шт.</td>
+        <td style="border:1px solid #cbd5e1;padding:8px;text-align:center;">1</td>
+        <td style="border:1px solid #cbd5e1;padding:8px;text-align:right;">{{ "{:,.2f}".format(bid_price).replace(",", " ") }}</td>
+        <td style="border:1px solid #cbd5e1;padding:8px;text-align:right;">{{ "{:,.2f}".format(bid_price).replace(",", " ") }}</td>
+      </tr>
+      <tr style="background:#f8fafc;font-weight:600;">
+        <td colspan="5" style="border:1px solid #cbd5e1;padding:8px;text-align:right;">Итого:</td>
+        <td style="border:1px solid #cbd5e1;padding:8px;text-align:right;">{{ "{:,.2f}".format(bid_price).replace(",", " ") }}</td>
+      </tr>
+      <tr style="background:#f8fafc;font-weight:600;">
+        <td colspan="5" style="border:1px solid #cbd5e1;padding:8px;text-align:right;">В т.ч. НДС:</td>
+        <td style="border:1px solid #cbd5e1;padding:8px;text-align:right;">
+          {% if regime in ('ausn_income', 'ausn_dr') %}— (освобождение по АУСН)
+          {% elif regime in ('usn_income', 'usn_dr') %}— (освобождение по УСН)
+          {% elif regime == 'psn' %}— (освобождение по патенту)
+          {% else %}Включён 20%
+          {% endif %}
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="grid grid-cols-2 gap-4 text-sm mb-6">
+    <div class="p-3 rounded" style="background:#f8fafc;border:1px solid #e2e8f0;">
+      <div class="font-semibold mb-1">Условия поставки</div>
+      <ul class="list-disc pl-4 space-y-1 text-slate-600">
+        <li>Срок поставки: _______________ рабочих дней с момента заключения контракта</li>
+        <li>Условия оплаты: _______________ (например, 100% по факту поставки)</li>
+        <li>Место поставки: _______________</li>
+      </ul>
+    </div>
+    <div class="p-3 rounded" style="background:#f8fafc;border:1px solid #e2e8f0;">
+      <div class="font-semibold mb-1">Гарантии</div>
+      <ul class="list-disc pl-4 space-y-1 text-slate-600">
+        <li>Гарантийный срок: _______________ месяцев</li>
+        <li>Соответствие техническому заданию заказчика</li>
+        <li>Сертификаты/декларации прилагаются по запросу</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="text-sm mb-8">
+    <div class="font-semibold mb-1">Примечания:</div>
+    <div class="text-slate-600">Цена действительна до окончания срока подачи заявок ({{ deadline or "_________________" }}).</div>
+    <div class="text-slate-600 mt-1">Стоимость логистики включена в цену: {{ "{:,.2f}".format(logistics).replace(",", " ") }} ₽.</div>
+  </div>
+
+  <div class="flex justify-between items-end text-sm mt-8 pt-6" style="border-top:1px solid #e2e8f0;">
+    <div>
+      <div class="font-semibold mb-2">Поставщик:</div>
+      <div>ИП _______________________ _______________________</div>
+      <div class="mt-1">Подпись: _______________ / _______________</div>
+    </div>
+    <div class="text-right">
+      <div class="font-semibold mb-2">Заказчик:</div>
+      <div>{{ customer_name or "_______________________" }}</div>
+      <div class="mt-1">Подпись: _______________ / _______________</div>
+    </div>
+  </div>
+</div>
+
+<div class="max-w-4xl mx-auto mt-4 flex gap-3 no-print">
+  <button class="btn" id="kp-print-btn">
+    <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
+    Распечатать / Сохранить PDF
+  </button>
+  <a href="/pipeline/" class="btn" style="background:var(--surface-2);color:var(--text);border:1px solid var(--border);">&#8592; Назад к тендерам</a>
+</div>
+
+<script>
+document.getElementById('kp-print-btn').addEventListener('click', function() {
+  fetch('/api/print-card', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    credentials: 'same-origin',
+    body: JSON.stringify({tender_id: '{{ tender_id or 0 }}'})
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    if (d.ok) {
+      var btn = document.getElementById('kp-print-btn');
+      btn.innerHTML = '<svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> Отчёт открыт';
+      setTimeout(function() { btn.click(); }, 0);
+    }
+  });
+});
+</script>
+
+<style>
+  @media print {
+    body { background: #fff; }
+    header, footer, .no-print, nav, button, a.btn { display: none !important; }
+    main { padding: 0; max-width: none; }
+    #kp-page { box-shadow: none; border: none; padding: 0; }
+  }
+</style>
+{% endblock %}

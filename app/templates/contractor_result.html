@@ -1,3 +1,16 @@
+{% if inn %}
+<div class="card mb-3">
+  <div class="flex items-center gap-2">
+    <span class="font-mono font-semibold">{{ inn }}</span>
+    {% if inn_valid %}
+    <span class="text-xs px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 font-medium">✓ {{ inn_msg }}</span>
+    {% else %}
+    <span class="text-xs px-2 py-0.5 rounded bg-red-100 text-red-700 font-medium">✗ {{ inn_msg }}</span>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
 {% if error %}
 <div class="card border-red-300 bg-red-50">
   <h3 class="font-bold text-red-800 mb-1">Не получилось</h3>
@@ -8,7 +21,7 @@
 {% if summary and summary.total_count == 0 %}
 <div class="card">
   <p style="color: var(--text-secondary)">По ИНН <b>{{ inn }}</b> ({{ 'заказчик' if role == 'customer' else 'поставщик' }})
-    контрактов в реестре zakupki.gov.ru не найдено.</p>
+    контрактов/закупок в реестре zakupki.gov.ru не найдено.</p>
 </div>
 {% endif %}
 
@@ -16,7 +29,7 @@
 <div class="space-y-5">
   <div class="grid md:grid-cols-4 gap-3">
     <div class="card">
-      <div class="stat-label">Показано контрактов</div>
+      <div class="stat-label">Показано закупок</div>
       <div class="text-2xl font-bold">{{ summary.total_count }}</div>
       {% if summary.total_in_registry and summary.total_in_registry > summary.total_count %}
       <div class="text-xs text-slate-500 mt-1">всего в реестре: {{ summary.total_in_registry }}</div>
@@ -27,7 +40,7 @@
       <div class="text-2xl font-bold">{{ "{:,.0f}".format(summary.total_sum).replace(',', ' ') }}</div>
     </div>
     <div class="card">
-      <div class="stat-label">Средний контракт</div>
+      <div class="stat-label">Средняя закупка</div>
       <div class="text-2xl font-bold">{{ "{:,.0f}".format(summary.avg_sum).replace(',', ' ') }} ₽</div>
     </div>
     <div class="card">
@@ -38,7 +51,7 @@
 
   {% if summary.by_status %}
   <div class="card">
-    <h3 class="font-bold text-lg mb-3">Статусы контрактов</h3>
+    <h3 class="font-bold text-lg mb-3">Статусы закупок</h3>
     <div class="flex flex-wrap gap-2">
       {% for status, cnt in summary.by_status.items() %}
       <span class="px-3 py-1 rounded-full bg-slate-100 text-sm">
@@ -91,7 +104,7 @@
 
   {% if summary.recent %}
   <div class="card">
-    <h3 class="font-bold text-lg mb-3">Последние контракты</h3>
+    <h3 class="font-bold text-lg mb-3">Последние закупки</h3>
     <div class="space-y-3">
       {% for c in summary.recent %}
       <div class="border-t pt-3 first:border-t-0 first:pt-0" style="border-color: var(--border)">

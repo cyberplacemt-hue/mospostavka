@@ -9,18 +9,18 @@
 <div class="space-y-5">
   {% if result.get('_fallback') %}
   <div class="card border-amber-300 bg-amber-50 text-sm">
+    {% if result.get('_fallback_reason') == 'auth_failed' %}
+    <b>Внимание:</b> Ключ GigaChat установлен, но авторизация не удалась. Проверьте правильность ключа и наличие интернета. Показан эвристический разбор.
+    {% else %}
     <b>Внимание:</b> AI-ключ не настроен — показан только эвристический разбор.
-    Получите бесплатный ключ на <a class="underline" href="https://console.groq.com/keys" target="_blank">console.groq.com/keys</a>
-    и пропишите переменную <code>GROQ_API_KEY</code>.
+    Настройте ключ GigaChat в разделе «Настройки».
+    {% endif %}
   </div>
   {% endif %}
 
   <div class="card">
     <h3 class="font-bold text-lg mb-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg> Резюме</h3>
     <p style="color: var(--text-secondary)">{{ result.summary }}</p>
-    {% if result.object %}
-    <p class="text-sm text-slate-500 mt-2"><b>Объект закупки:</b> {{ result.object }}</p>
-    {% endif %}
   </div>
 
   {% if result.risks %}
@@ -49,26 +49,6 @@
   </div>
   {% endif %}
 
-  {% if result.key_requirements %}
-  <div class="card">
-    <h3 class="font-bold text-lg mb-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4.5l-4 4L7 10l-1.5 1.5 7 7L14 17l1.5-4 4-4L15 4.5z"/><path d="M9 15l-4.5 4.5"/><path d="M14.5 4L20 9.5"/></svg> Ключевые требования</h3>
-    <ul class="list-disc pl-5 space-y-1 text-sm" style="color: var(--text-secondary)">
-      {% for req in result.key_requirements %}<li>{{ req }}</li>{% endfor %}
-    </ul>
-  </div>
-  {% endif %}
-
-  {% if result.documents_needed %}
-  <div class="card">
-    <h3 class="font-bold text-lg mb-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Документы для заявки</h3>
-    <ul class="space-y-1 text-sm" style="color: var(--text-secondary)">
-      {% for doc in result.documents_needed %}
-      <li><svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/></svg> {{ doc }}</li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% endif %}
-
   {% if result.deadlines %}
   <div class="card">
     <h3 class="font-bold text-lg mb-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Сроки</h3>
@@ -85,33 +65,42 @@
   </div>
   {% endif %}
 
+  {% if result.penalties %}
+  {% set p = result.penalties %}
+  {% if p.delivery_penalty or p.quality_penalty or p.other_penalties %}
+  <div class="card">
+    <h3 class="font-bold text-lg mb-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> Штрафы</h3>
+    <div class="text-sm space-y-1" style="color: var(--text-secondary)">
+      {% if p.delivery_penalty %}<div><b>Просрочка поставки:</b> {{ p.delivery_penalty }}</div>{% endif %}
+      {% if p.quality_penalty %}<div><b>Некачественный товар:</b> {{ p.quality_penalty }}</div>{% endif %}
+      {% if p.other_penalties %}<div><b>Другое:</b> {{ p.other_penalties }}</div>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+  {% endif %}
+
   {% if result.checks %}
   <div class="card">
     <h3 class="font-bold text-lg mb-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> Чек-лист допуска</h3>
     <ul class="text-sm space-y-1">
       {% if result.checks.needs_license is not none %}
-      <li>{% if result.checks.needs_license %}<span class="dot dot-red"></span>{% else %}<span class="dot dot-green"></span>{% endif %} Лицензия: <b>{{ 'нужна' if result.checks.needs_license else 'не требуется' }}</b></li>
+      <li>{% if result.checks.needs_license %}<span class="dot dot-red" role="img" aria-label="Требуется"></span>{% else %}<span class="dot dot-green" role="img" aria-label="Не требуется"></span>{% endif %} Лицензия: <b>{{ 'нужна' if result.checks.needs_license else 'не требуется' }}</b></li>
       {% endif %}
       {% if result.checks.needs_registry_rf is not none %}
-      <li>{% if result.checks.needs_registry_rf %}<span class="dot dot-red"></span>{% else %}<span class="dot dot-green"></span>{% endif %} Реестр РФ/ЕАЭС (ПП-616/617/878): <b>{{ 'требуется' if result.checks.needs_registry_rf else 'не требуется' }}</b></li>
+      <li>{% if result.checks.needs_registry_rf %}<span class="dot dot-red" role="img" aria-label="Требуется"></span>{% else %}<span class="dot dot-green" role="img" aria-label="Не требуется"></span>{% endif %} Реестр РФ/ЕАЭС (ПП-616/617/878): <b>{{ 'требуется' if result.checks.needs_registry_rf else 'не требуется' }}</b></li>
       {% endif %}
       {% if result.checks.needs_experience is not none %}
-      <li>{% if result.checks.needs_experience %}<span class="dot dot-red"></span>{% else %}<span class="dot dot-green"></span>{% endif %} Опыт исполнения аналогичных контрактов: <b>{{ 'требуется' if result.checks.needs_experience else 'не требуется' }}</b>
+      <li>{% if result.checks.needs_experience %}<span class="dot dot-red" role="img" aria-label="Требуется"></span>{% else %}<span class="dot dot-green" role="img" aria-label="Не требуется"></span>{% endif %} Опыт исполнения аналогичных контрактов: <b>{{ 'требуется' if result.checks.needs_experience else 'не требуется' }}</b>
         {% if result.checks.experience_details %}<span class="text-slate-500">— {{ result.checks.experience_details }}</span>{% endif %}
       </li>
       {% endif %}
       {% if result.checks.needs_smp is not none %}
-      <li>{% if result.checks.needs_smp %}<span class="dot dot-amber"></span>{% else %}<span class="dot dot-gray"></span>{% endif %} СМП-льгота: <b>{{ 'да (только субъекты МСП)' if result.checks.needs_smp else 'нет ограничения' }}</b></li>
+      <li>{% if result.checks.needs_smp %}<span class="dot dot-amber" role="img" aria-label="Льгота / ограничение"></span>{% else %}<span class="dot dot-gray" role="img" aria-label="Нет ограничения"></span>{% endif %} СМП-льгота: <b>{{ 'да (только субъекты МСП)' if result.checks.needs_smp else 'нет ограничения' }}</b></li>
       {% endif %}
     </ul>
   </div>
   {% endif %}
 
-  {% if result.draft_offer %}
-  <div class="card">
-    <h3 class="font-bold text-lg mb-2"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> Черновик коммерческого предложения</h3>
-    <p class="whitespace-pre-line text-sm leading-relaxed" style="color: var(--text-secondary)">{{ result.draft_offer }}</p>
-  </div>
-  {% endif %}
+
 </div>
 {% endif %}

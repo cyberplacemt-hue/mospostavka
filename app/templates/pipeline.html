@@ -25,6 +25,15 @@
   </form>
 </div>
 
+{% if urgent_count %}
+<div class="card mb-4 bg-red-50" style="border-color:#fecaca;">
+  <div class="flex items-center gap-2 text-red-700 text-sm font-medium">
+    <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+    Внимание: {{ urgent_count }} тендер(ов) с дедлайном ≤2 дней
+  </div>
+</div>
+{% endif %}
+
 {% if counts %}
 <div class="flex flex-wrap gap-2 mb-4">
   {% for s in statuses %}
@@ -38,4 +47,27 @@
 <div id="pipeline-list">
   {% include "pipeline_dropdown.html" %}
 </div>
+
+<script>
+function updateDeadlines() {
+  var now = new Date();
+  document.querySelectorAll('.deadline-badge').forEach(function(el) {
+    var raw = el.dataset.deadline;
+    if (!raw) return;
+    // parse "06.05.2026 09:00"
+    var m = raw.match(/(\d{2})\.(\d{2})\.(\d{4})/);
+    if (!m) return;
+    var d = new Date(m[3], m[2]-1, m[1]);
+    var days = Math.ceil((d - now) / (1000*60*60*24));
+    var text = days > 0 ? days + ' дн.' : (days === 0 ? 'Сегодня!' : 'Просрочено');
+    el.textContent = text;
+    if (days <= 1) { el.classList.add('bg-red-100','text-red-700'); }
+    else if (days <= 3) { el.classList.add('bg-amber-100','text-amber-700'); }
+    else { el.classList.add('bg-emerald-100','text-emerald-700'); }
+  });
+}
+updateDeadlines();
+// Re-run after HTMX swaps
+document.addEventListener('htmx:afterSwap', function(){ setTimeout(updateDeadlines, 100); });
+</script>
 {% endblock %}

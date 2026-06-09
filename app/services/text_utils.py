@@ -6,8 +6,10 @@ import html as html_module
 import re
 
 
-def _clean(text: str) -> str:
-    no_tags = re.sub(r"<[^>]+>", " ", text)
+def _clean(text: str | None) -> str:
+    if not text:
+        return ""
+    no_tags = re.sub(r"<[^>]+>", " ", str(text))
     decoded = html_module.unescape(no_tags)
     decoded = decoded.replace("\u00a0", " ").replace("\u2009", " ")
     return re.sub(r"\s+", " ", decoded).strip()

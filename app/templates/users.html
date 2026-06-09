@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Пользователи — МосПоставка{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-4 flex items-center gap-2">
+  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+  Пользователи
+</h1>
+
+{% if request.query_params.get('error') %}
+<div class="card border-red-300 bg-red-50 text-sm mb-4">{{ request.query_params.get('error') }}</div>
+{% endif %}
+
+<div class="card mb-6">
+  <h3 class="font-bold mb-3">Добавить пользователя</h3>
+  <form method="post" action="/auth/users/add" class="flex gap-3 items-end flex-wrap">
+    <div>
+      <label class="label">Логин</label>
+      <input class="input" name="username" required autocomplete="off">
+    </div>
+    <div>
+      <label class="label">Пароль (мин. 6)</label>
+      <input class="input" name="password" type="password" required minlength="6" autocomplete="new-password">
+    </div>
+    <div>
+      <label class="label">Имя</label>
+      <input class="input" name="full_name">
+    </div>
+    <button class="btn" type="submit">Добавить</button>
+  </form>
+</div>
+
+<div class="card">
+  <table class="w-full text-sm">
+    <thead>
+      <tr class="border-b" style="border-color: var(--border);">
+        <th class="text-left py-2 pr-4">Логин</th>
+        <th class="text-left py-2 pr-4">Имя</th>
+        <th class="text-left py-2 pr-4">Роль</th>
+        <th class="text-left py-2">Действия</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in users %}
+      <tr class="border-b" style="border-color: var(--border);">
+        <td class="py-2 pr-4 font-medium">{{ u.username }}</td>
+        <td class="py-2 pr-4">{{ u.full_name or '—' }}</td>
+        <td class="py-2 pr-4">{% if u.is_admin %}<span class="badge-high px-2 py-0.5 rounded-full text-xs font-bold">Админ</span>{% else %}<span class="badge-low px-2 py-0.5 rounded-full text-xs font-bold">Пользователь</span>{% endif %}</td>
+        <td class="py-2">
+          <form method="post" action="/auth/users/delete/{{ u.id }}" onsubmit="return confirm('Удалить {{ u.username }}?')" style="display:inline">
+            <button class="btn-danger-sm" type="submit">Удалить</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

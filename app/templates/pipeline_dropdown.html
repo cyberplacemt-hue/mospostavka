@@ -1,3 +1,6 @@
+{% if flash_msg %}
+<div class="text-sm px-3 py-2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 mb-3">{{ flash_msg }}</div>
+{% endif %}
 {% if tenders %}
 <div class="space-y-3">
   {% for n in tenders %}
@@ -8,6 +11,9 @@
           <code class="font-mono text-sm">{{ n.reg_number }}</code>
           {% if n.law %}
           <span class="text-xs px-2 py-0.5 rounded" style="background: var(--surface-2); color: var(--text-muted);">{{ n.law }}</span>
+          {% endif %}
+          {% if n.deadline %}
+          <span class="deadline-badge text-xs px-2 py-0.5 rounded font-medium" data-deadline="{{ n.deadline }}">{{ n.deadline[:10] if n.deadline else '' }}</span>
           {% endif %}
           {% if n.risk_score %}
           <span class="text-xs px-2 py-0.5 rounded font-bold
@@ -22,24 +28,86 @@
             {{ n.next_action[:30] }}{% if n.next_action|length > 30 %}…{% endif %}
           </span>
           {% endif %}
-          <input type="hidden" name="reg_number" value="{{ n.reg_number }}"
-                 id="reg-{{ n.reg_number }}">
-          <select name="status"
-                  hx-post="/pipeline/update-status" hx-target="#pipeline-list"
-                  hx-trigger="change" hx-include="#reg-{{ n.reg_number }}"
-                  class="text-xs px-2 py-0.5 rounded font-semibold {{ status_colors.get(n.status, '') }}"
-                  style="border:1px solid var(--border); background:var(--surface); cursor:pointer;">
-              {% set allowed = transitions.get(n.status, statuses) %}
-              {% for s in statuses %}
-                {% if s in allowed or s == n.status %}
-                <option value="{{ s }}" {% if s == n.status %}selected{% endif %}>{{ status_labels.get(s, s) }}</option>
-                {% endif %}
-              {% endfor %}
-          </select>
+          {% if n.ai_verdict %}
+          <span class="text-xs px-2 py-0.5 rounded font-bold
+            {% if n.ai_verdict == 'green' %}bg-emerald-100 text-emerald-700
+            {% elif n.ai_verdict == 'yellow' %}bg-amber-100 text-amber-700
+            {% elif n.ai_verdict == 'red' %}bg-red-100 text-red-700
+            {% else %}bg-slate-100 text-slate-700{% endif %}">
+            AI: {{ n.ai_verdict }}
+          </span>
+          {% endif %}
+          {% if n.economic_score %}
+          <span class="text-xs px-2 py-0.5 rounded font-bold
+            {% if n.economic_score >= 60 %}bg-emerald-100 text-emerald-700
+            {% elif n.economic_score >= 30 %}bg-amber-100 text-amber-700
+            {% else %}bg-red-100 text-red-700{% endif %}">
+            Экономика {{ n.economic_score }}%
+          </span>
+          {% endif %}
+          <form class="flex items-center gap-2 flex-wrap"
+                hx-post="/pipeline/update-status" hx-target="#pipeline-list"
+                hx-trigger="change from:select[name=status]"
+                id="status-form-{{ n.reg_number }}">
+            <input type="hidden" name="reg_number" value="{{ n.reg_number }}">
+            <select name="status"
+                    class="text-xs px-2 py-0.5 rounded font-semibold {{ status_colors.get(n.status, '') }}"
+                    style="border:1px solid var(--border); background:var(--surface); cursor:pointer; max-width: 100%;">
+                {% set allowed = transitions.get(n.status, statuses) %}
+                {% for s in statuses %}
+                  {% if s in allowed or s == n.status %}
+                  <option value="{{ s }}" {% if s == n.status %}selected{% endif %}>{{ status_labels.get(s, s) }}</option>
+                  {% endif %}
+                {% endfor %}
+            </select>
+            <input type="text" name="reason" placeholder="Причина (для Отказа/Завершено)"
+                   class="input text-xs py-0.5 px-2 hidden"
+                   id="reason-{{ n.reg_number }}" style="width: 180px;"
+                   onchange="this.closest('form').submit()">
+          </form>
+          <script>
+          (function(){
+            var sel = document.querySelector('#status-form-{{ n.reg_number }} select[name="status"]');
+            var reason = document.getElementById('reason-{{ n.reg_number }}');
+            if (sel && reason) {
+              sel.addEventListener('change', function() {
+                var needs = ['Отказ','Завершено','Проиграл'];
+                if (needs.includes(sel.value)) {
+                  reason.classList.remove('hidden');
+                  reason.focus();
+                } else {
+                  reason.classList.add('hidden');
+                  reason.value = '';
+                }
+              });
+            }
+          })();
+          </script>
         </div>
         <div class="text-sm font-semibold truncate" title="{{ n.title or '' }}">{{ n.title or "&mdash;" }}</div>
         {% if n.nmck %}
         <div class="text-sm mt-1"><b>{{ "{:,.2f}".format(n.nmck).replace(',', ' ') }} &#8381;</b></div>
+        {% endif %}
+        {% if n.decision_reason or n.close_reason %}
+        <div class="mt-1 text-xs italic" style="color: var(--text-muted);">
+          {% if n.decision_reason %}Причина решения: {{ n.decision_reason }}{% endif %}
+          {% if n.close_reason %}Причина закрытия: {{ n.close_reason }}{% endif %}
+        </div>
+        {% endif %}
+        {% if n.calc_strategy %}
+        <div class="mt-1">
+          <details>
+            <summary class="text-xs cursor-pointer font-medium text-teal-700">Стратегия аукциона</summary>
+            <div class="text-xs mt-1 space-y-0.5" style="color: var(--text-secondary);">
+              {% set strat_lines = n.calc_strategy.split('\n') %}
+              {% for sl in strat_lines %}
+                {% if sl.startswith('Шаг') or sl.startswith('  ') %}
+                <div>{{ sl }}</div>
+                {% endif %}
+              {% endfor %}
+            </div>
+          </details>
+        </div>
         {% endif %}
         {% if n.notes %}
         {% set lines = n.notes.split('\n') %}
@@ -63,12 +131,12 @@
             {% elif line.startswith('Риск [') %}
             {% set level = line.split('[')[1].split(']')[0] %}
             <div class="text-xs flex items-center gap-1.5">
-              <span class="dot dot-{{ level }}"></span>
+              <span class="dot dot-{{ level }}" role="img" aria-label="Риск {{ level }}"></span>
               <span>{{ line.split(']: ')[1] }}</span>
             </div>
             {% elif line.startswith('Требование:') or line.startswith('Документ:') %}
             <div class="text-xs flex items-center gap-1.5" style="color: var(--text-secondary);">
-              <span class="dot dot-gray"></span>
+              <span class="dot dot-gray" role="img" aria-label="Документ / требование"></span>
               <span>{{ line.split(': ')[1] }}</span>
             </div>
             {% elif line %}
@@ -79,7 +147,7 @@
         {% endif %}
       </div>
       <div class="flex gap-2 flex-shrink-0 flex-wrap">
-        {% if n.status in ('Найдена', 'Отказ') %}
+        {% if n.status in ('Найдена', 'Анализ', 'Отказ', 'Решение: подаю') %}
         <form method="post" action="/pipeline/ai-analyze" style="display:inline"
               hx-post="/pipeline/ai-analyze" hx-target="#pipeline-list">
           <input type="hidden" name="reg_number" value="{{ n.reg_number }}">
@@ -88,6 +156,17 @@
         {% endif %}
         <button class="btn-sm" type="button"
                 onclick="document.getElementById('calc-{{ n.reg_number }}').classList.toggle('hidden')">Расчёт</button>
+        <form method="post" action="/pipeline/export-report" style="display:inline"
+              hx-post="/pipeline/export-report" hx-target="#report-msg-{{ n.id }}">
+          <input type="hidden" name="tender_id" value="{{ n.id }}">
+          <button class="btn-sm text-xs" type="submit" title="Сохранить отчёт на рабочий стол">Отчёт</button>
+        </form>
+        <form method="post" action="/pipeline/export-excel" style="display:inline"
+              hx-post="/pipeline/export-excel" hx-target="#report-msg-{{ n.id }}">
+          <input type="hidden" name="tender_id" value="{{ n.id }}">
+          <button class="btn-sm text-xs" type="submit" title="Сохранить Excel с экономикой">Excel</button>
+        </form>
+        <a href="/pipeline/card/{{ n.id }}" class="btn-sm text-xs" title="Открыть карточку для печати / PDF">Карточка</a>
         <form method="post" action="/pipeline/delete" style="display:inline"
               hx-post="/pipeline/delete" hx-target="#pipeline-list">
           <input type="hidden" name="reg_number" value="{{ n.reg_number }}">
@@ -95,10 +174,11 @@
         </form>
       </div>
     </div>
+    <div id="report-msg-{{ n.id }}" class="mt-2"></div>
     <div id="calc-{{ n.reg_number }}" class="hidden mt-3 pt-3" style="border-top:1px solid var(--border);">
       <form method="post" action="/pipeline/calc"
             hx-post="/pipeline/calc" hx-target="#pipeline-list"
-            class="grid grid-cols-2 gap-2 text-sm">
+            class="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
         <input type="hidden" name="reg_number" value="{{ n.reg_number }}">
         <label class="flex flex-col gap-1">
           <span class="text-xs font-semibold" style="color:var(--text-secondary);">Себестоимость, ₽</span>

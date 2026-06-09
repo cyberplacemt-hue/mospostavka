@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Вход — МосПоставка{% endblock %}
+{% block content %}
+<div class="max-w-sm mx-auto mt-12">
+  <div class="card text-center">
+    <svg class="icon mx-auto mb-3" style="width:2.5rem;height:2.5rem;color:var(--brand);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+    <h2 class="text-xl font-bold mb-1">МосПоставка</h2>
+    <p class="text-sm mb-4" style="color: var(--text-muted);">Вход в систему</p>
+    {% if error %}
+    <div class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3">{{ error }}</div>
+    {% endif %}
+    <form method="post" action="/auth/login" class="text-left">
+      {% if next_url %}
+      <input type="hidden" name="next" value="{{ next_url }}">
+      {% endif %}
+      <label class="label" for="username">Логин</label>
+      <input class="input mb-3" name="username" id="username" required autocomplete="username">
+      <label class="label" for="password">Пароль</label>
+      <input class="input mb-4" name="password" id="password" type="password" required autocomplete="current-password">
+      <button class="btn w-full justify-center" type="submit">Войти</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

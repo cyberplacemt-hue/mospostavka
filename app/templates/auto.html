@@ -28,11 +28,11 @@
     <div class="grid md:grid-cols-3 gap-3 mt-3">
       <div>
         <label class="label" for="cost">Себестоимость, ₽</label>
-        <input class="input" name="cost" type="number" step="0.01" placeholder="0">
+        <input class="input" name="cost" id="cost" type="number" step="0.01" placeholder="0" value="{{ request.query_params.get('cost', '') }}">
       </div>
       <div>
         <label class="label" for="logistics">Логистика, ₽</label>
-        <input class="input" name="logistics" type="number" step="0.01" placeholder="0">
+        <input class="input" name="logistics" id="logistics" type="number" step="0.01" placeholder="0" value="{{ request.query_params.get('logistics', '') }}">
       </div>
       <div>
         <label class="label" for="other_expenses">Прочие расходы, ₽</label>
@@ -45,12 +45,11 @@
           <option value="ausn_dr">АУСН «Доходы−Расходы» — 20%</option>
           <option value="usn_income">УСН «Доходы» — 6%</option>
           <option value="usn_dr">УСН «Доходы−Расходы» — 15%</option>
-          <option value="osno">ОСНО (НДФЛ + НДС)</option>
-          <option value="psn">ПСН (Патент)</option>
+          <option value="osno">ОСНО</option>
         </select>
       </div>
       <div>
-        <label class="label" for="target_profit">Мин. прибыль, ₽</label>
+        <label class="label" for="target_profit">Мин. прибыль</label>
         <input class="input" name="target_profit" type="number" step="0.01" value="0">
       </div>
       <div>
@@ -71,7 +70,11 @@
 
   <label class="flex items-center gap-2 text-sm">
     <input type="checkbox" name="ai_analyze" value="on" checked>
-    Прогнать через AI-разбор (резюме + риски + черновик заявки)
+    Прогнать через AI-разбор
+  </label>
+  <label class="flex items-center gap-2 text-sm mt-2">
+    <input type="checkbox" name="add_to_pipeline" value="on" checked>
+    Добавить в «Мои тендеры»
   </label>
 
   <div class="mt-4 flex gap-3 items-center">
@@ -91,7 +94,7 @@
   var reg = p.get('reg_number');
   if (reg) {
     var el = document.getElementById('reg_number');
-    if (el) { el.value = reg; el.form.dispatchEvent(new Event('submit', {cancelable:true})); }
+    if (el) { el.value = reg; htmx.trigger(el.form, 'submit'); }
   }
 })();
 </script>

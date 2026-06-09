@@ -1,0 +1,326 @@
+{% extends "base.html" %}
+{% block title %}Настройки — МосПоставка{% endblock %}
+{% block content %}
+<h1 class="text-2xl font-bold mb-4 flex items-center gap-2">
+  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+  Настройки
+</h1>
+
+{% if request.query_params.get('success') %}
+<div class="card border-emerald-300 bg-emerald-50 text-sm mb-4">Настройки сохранены.</div>
+{% endif %}
+
+<div class="grid md:grid-cols-3 gap-5">
+  <div class="card">
+    <h3 class="font-bold mb-3">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+      GigaChat API
+    </h3>
+
+    <div id="key-status" class="mb-3">
+    {% if gigachat_auth_key %}
+    <p class="text-sm" style="color: var(--success);">
+      Ключ установлен: <code class="font-mono">{{ gigachat_auth_key }}</code>
+    </p>
+    {% else %}
+    <p class="text-sm" style="color: var(--danger);">Ключ не задан — AI-разбор ограничен.</p>
+    {% endif %}
+    </div>
+
+    <form id="keys-form" class="space-y-3">
+      <div>
+        <label class="label" for="gigachat_auth_key">Ключ GigaChat API</label>
+        <input class="input font-mono text-sm" id="gigachat_auth_key" type="password"
+               placeholder="Скопируйте ключ из личного кабинета и вставьте сюда">
+        <p class="text-xs mt-1" style="color: var(--text-muted);">Готовый ключ из раздела «Авторизационные данные» в личном кабинете GigaChat API.</p>
+      </div>
+
+      <details class="mb-2">
+        <summary class="cursor-pointer text-sm font-semibold" style="color: var(--brand);">У меня два ключа (Client ID + Secret)</summary>
+        <div class="grid md:grid-cols-2 gap-3 mt-2">
+          <div>
+            <label class="label" for="gigachat_client_id">Client ID</label>
+            <input class="input font-mono text-sm" id="gigachat_client_id" type="password"
+                   placeholder="{{ gigachat_client_id or '019dd412-xxxx-xxxx' }}">
+          </div>
+          <div>
+            <label class="label" for="gigachat_client_secret">Client Secret</label>
+            <input class="input font-mono text-sm" id="gigachat_client_secret" type="password"
+                   placeholder="{{ gigachat_client_secret or 'fbdd0266-xxxx-xxxx' }}">
+          </div>
+        </div>
+      </details>
+
+      <div class="flex gap-3 items-center">
+        <button class="btn" type="submit">Сохранить</button>
+        <span id="save-result" class="text-sm"></span>
+      </div>
+    </form>
+
+    <p class="text-xs mt-3" style="color: var(--text-muted);">
+      <a style="color: var(--brand);" class="underline" href="https://developers.sber.ru/giga-chat/" target="_blank">Получить ключ бесплатно</a>
+    </p>
+  </div>
+
+  <div class="card">
+    <h3 class="font-bold mb-3">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      ЕИС API (zakupki.gov.ru)
+    </h3>
+    <div id="eis-status" class="mb-3">
+    {% if eis_token %}
+    <p class="text-sm" style="color: var(--success);">
+      Токен установлен: <code class="font-mono">{{ eis_token }}</code>
+    </p>
+    {% else %}
+    <p class="text-sm" style="color: var(--text-secondary);">Токен не задан — введите его в поле ниже и нажмите «Сохранить».</p>
+    {% endif %}
+    {% if stunnel_running %}
+    <p class="text-sm" style="color: var(--success);">stunnel-msspi: запущен (ГОСТ-TLS прокси на :8080)</p>
+    {% elif crypto_installed %}
+    <p class="text-sm" style="color: var(--warning);">КриптоПро CSP установлен, stunnel-msspi не запущен</p>
+    {% else %}
+    <p class="text-sm" style="color: var(--danger);">КриптоПро CSP не установлен — нужен для ГОСТ-TLS</p>
+    {% endif %}
+    {% if not cpsspi_ok and crypto_installed %}
+    <p class="text-sm" style="color: var(--danger);">cpsspi.dll не установлена в System32 — нажмите «Настроить ГОСТ»</p>
+    {% endif %}
+    {% if gost_need_reboot %}
+    <p class="text-sm" style="color: var(--warning);">Требуется перезагрузка для применения настроек ГОСТ</p>
+    {% endif %}
+    </div>
+    <form id="eis-form" class="space-y-3">
+      <div>
+        <label class="label" for="eis_token">Токен ЕИС API</label>
+        <input class="input font-mono text-sm" id="eis_token" type="password"
+               placeholder="Получите токен на pmd.zakupki.gov.ru">
+        <p class="text-xs mt-1" style="color: var(--text-muted);">Официальный токен для SOAP API ЕИС.</p>
+      </div>
+      <div>
+        <label class="label" for="stunnel_path">Путь к stunnel-msspi.exe</label>
+        <input class="input font-mono text-sm" id="stunnel_path" type="text"
+               placeholder="C:\stunnel\stunnel-msspi.exe" value="{{ stunnel_path }}">
+        <p class="text-xs mt-1" style="color: var(--text-muted);">ГОСТ-TLS прокси. Входит в состав КриптоПро CSP 5.0+.</p>
+      </div>
+      <label class="flex items-center gap-2 text-sm">
+        <input type="checkbox" id="eis_use_stunnel" {% if eis_use_stunnel %}checked{% endif %}>
+        Использовать ЕИС API (требуется КриптоПро CSP)
+      </label>
+      <div class="flex gap-3 items-center">
+        <button class="btn" type="submit">Сохранить</button>
+        <button class="btn-sm" type="button" id="eis-configure-btn" onclick="configureGost()">Настроить ГОСТ</button>
+        <button class="btn-sm" type="button" id="eis-test-btn" onclick="testEisConnection()">Проверить</button>
+      </div>
+      <div id="eis-save-result" class="text-sm mt-2" style="min-height:1.4em;"></div>
+    </form>
+    <p class="text-xs mt-3" style="color: var(--text-muted);">
+      Для работы ЕИС API нужен КриптоПро CSP 5.0+ (бесплатно, без лицензии для TLS) —
+      <a style="color: var(--brand);" class="underline" href="https://www.cryptopro.ru/products/csp/downloads" target="_blank">Скачать</a>.
+      Stunnel — <a style="color: var(--brand);" class="underline" href="https://github.com/CryptoPro/stunnel-msspi/releases" target="_blank">Скачать</a>.
+      Токен — <a style="color: var(--brand);" class="underline" href="https://pmd.zakupki.gov.ru/" target="_blank">pmd.zakupki.gov.ru</a>.
+    </p>
+  </div>
+
+  <div class="card">
+    <h3 class="font-bold mb-3">Автопоиск закупок</h3>
+    <form method="post" action="/settings/save" class="space-y-3">
+      <label class="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="auto_search_enabled" {% if settings.get('auto_search_enabled') == '1' %}checked{% endif %}>
+        Включить автопоиск (раз в сутки)
+      </label>
+      <div>
+        <label class="label">Время запуска (час, 0–23)</label>
+        <input class="input" name="auto_search_hour" type="number" min="0" max="23" value="{{ settings.get('auto_search_hour', '9') }}" style="max-width:80px">
+      </div>
+      <button class="btn" type="submit">Сохранить</button>
+    </form>
+
+    <h4 class="font-bold mt-5 mb-2 text-sm">Ключевые слова</h4>
+    <form method="post" action="/settings/queries/add" class="flex gap-2 mb-3">
+      <input class="input flex-1" name="query" placeholder="Например: медицинское оборудование" required>
+      <button class="btn" type="submit">Добавить</button>
+    </form>
+    {% if queries %}
+    <div class="space-y-1">
+      {% for q in queries %}
+      <div class="flex items-center justify-between text-sm py-1 px-2 rounded" style="background: var(--surface-2)">
+        <span class="{% if not q.is_active %}line-through opacity-50{% endif %}">{{ q.query }}</span>
+        <div class="flex items-center gap-1">
+          {% if q.last_run_at %}<span class="text-xs opacity-60">{{ q.last_run_at[:10] }} +{{ q.found_count }}</span>{% endif %}
+          <form method="post" action="/settings/queries/toggle/{{ q.id }}" style="display:inline">
+            <button class="btn-sm text-xs" type="submit">{% if q.is_active %}Выкл{% else %}Вкл{% endif %}</button>
+          </form>
+          <form method="post" action="/settings/queries/delete/{{ q.id }}" style="display:inline" onsubmit="return confirm('Удалить?')">
+            <button class="btn-danger-sm text-xs" type="submit">×</button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-sm opacity-60">Нет ключевых слов. Добавьте хотя бы одно.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h3 class="font-bold mb-3">Email-уведомления (SMTP)</h3>
+    <form method="post" action="/settings/save" class="space-y-3">
+      <div>
+        <label class="label">SMTP-сервер</label>
+        <input class="input" name="smtp_host" value="{{ settings.get('smtp_host', '') }}" placeholder="smtp.yandex.ru">
+      </div>
+      <div>
+        <label class="label">Порт</label>
+        <input class="input" name="smtp_port" type="number" value="{{ settings.get('smtp_port', '587') }}" style="max-width:100px">
+      </div>
+      <div>
+        <label class="label">Пользователь (email)</label>
+        <input class="input" type="email" name="smtp_user" value="{{ settings.get('smtp_user', '') }}" placeholder="your@yandex.ru">
+      </div>
+      <div>
+        <label class="label">Пароль</label>
+        <input class="input" name="smtp_password" type="password" value="{{ settings.get('smtp_password', '') }}" placeholder="Не сохраняйте в открытом виде">
+      </div>
+      <div>
+        <label class="label">Email получателя уведомлений</label>
+        <input class="input" type="email" name="notify_email" value="{{ settings.get('notify_email', '') }}" placeholder="your@yandex.ru">
+      </div>
+      <button class="btn" type="submit">Сохранить</button>
+    </form>
+  </div>
+</div>
+
+<script>
+document.getElementById('keys-form').addEventListener('submit', function(e) {
+  e.preventDefault();
+  var authKey = document.getElementById('gigachat_auth_key').value.trim();
+  var cid = document.getElementById('gigachat_client_id').value.trim();
+  var csec = document.getElementById('gigachat_client_secret').value.trim();
+  if (!authKey && !cid && !csec) return;
+  var status = document.getElementById('save-result');
+  status.textContent = 'Сохраняем...';
+  status.style.color = 'var(--text-muted)';
+  fetch('/api/save-keys', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    credentials: 'same-origin',
+    body: JSON.stringify({auth_key: authKey, client_id: cid, client_secret: csec})
+  }).then(function(r) {
+    if (r.ok) {
+      status.textContent = 'Сохранено — обновляем страницу...';
+      status.style.color = 'var(--success)';
+      setTimeout(function() { window.location.reload(); }, 500);
+    } else {
+      r.text().then(function(t) {
+        try { var j = JSON.parse(t); status.textContent = j.error || 'Ошибка'; }
+        catch(e) { status.textContent = 'Ошибка'; }
+      });
+    }
+    setTimeout(function() { status.textContent = ''; }, 3000);
+  }).catch(function() {
+    status.textContent = 'Сетевая ошибка';
+    status.style.color = 'var(--danger)';
+  });
+});
+
+document.getElementById('eis-form').addEventListener('submit', function(e) {
+  e.preventDefault();
+  var token = document.getElementById('eis_token').value.trim();
+  var stunnelPath = document.getElementById('stunnel_path').value.trim();
+  var useStunnel = document.getElementById('eis_use_stunnel').checked;
+  if (!token && !stunnelPath && !useStunnel) return;
+  var status = document.getElementById('eis-save-result');
+  status.textContent = 'Сохраняем...';
+  status.style.color = 'var(--text-muted)';
+  fetch('/api/save-eis-settings', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    credentials: 'same-origin',
+    body: JSON.stringify({eis_token: token, stunnel_path: stunnelPath, eis_use_stunnel: useStunnel})
+  }).then(function(r) {
+    if (r.ok) {
+      status.textContent = 'Сохранено — обновляем страницу...';
+      status.style.color = 'var(--success)';
+      setTimeout(function() { window.location.reload(); }, 500);
+    } else {
+      r.text().then(function(t) {
+        try { var j = JSON.parse(t); status.textContent = j.error || 'Ошибка'; }
+        catch(e) { status.textContent = 'Ошибка'; }
+      });
+    }
+    setTimeout(function() { status.textContent = ''; }, 3000);
+  }).catch(function() {
+    status.textContent = 'Сетевая ошибка';
+    status.style.color = 'var(--danger)';
+  });
+});
+
+function testEisConnection() {
+  var btn = document.getElementById('eis-test-btn');
+  var status = document.getElementById('eis-save-result');
+  btn.disabled = true;
+  status.textContent = 'Проверяем соединение с ЕИС...';
+  status.style.color = 'var(--text-muted)';
+  fetch('/api/test-eis', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    credentials: 'same-origin'
+  }).then(function(r) {
+    return r.json();
+  }).then(function(j) {
+    btn.disabled = false;
+    if (j.ok) {
+      status.textContent = 'Соединение ОК! Найдено ' + (j.count || 0) + ' извещений.';
+      status.style.color = 'var(--success)';
+    } else {
+      status.textContent = j.error || 'Ошибка соединения';
+      status.style.color = 'var(--danger)';
+    }
+    setTimeout(function() { status.textContent = ''; }, 8000);
+  }).catch(function() {
+    btn.disabled = false;
+    status.textContent = 'Сетевая ошибка';
+    status.style.color = 'var(--danger)';
+  });
+}
+
+function configureGost() {
+  var btn = document.getElementById('eis-configure-btn');
+  var status = document.getElementById('eis-save-result');
+  btn.disabled = true;
+  status.textContent = 'Настраиваем ГОСТ...';
+  status.style.color = 'var(--text-muted)';
+  fetch('/api/configure-gost', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    credentials: 'same-origin'
+  }).then(function(r) {
+    return r.json();
+  }).then(function(j) {
+    btn.disabled = false;
+    if (j.ok) {
+      if (j.need_reboot) {
+        status.textContent = 'ГОСТ настроен! Перезагрузите компьютер для применения.';
+        status.style.color = 'var(--warning)';
+      } else {
+        status.textContent = 'ГОСТ настроен и готов к работе.';
+        status.style.color = 'var(--success)';
+      }
+    } else {
+      if (j.need_install) {
+        status.textContent = j.error;
+        status.style.color = 'var(--danger)';
+      } else {
+        status.textContent = j.error || 'Ошибка настройки';
+        status.style.color = 'var(--danger)';
+      }
+    }
+    setTimeout(function() { status.textContent = ''; }, 10000);
+  }).catch(function() {
+    btn.disabled = false;
+    status.textContent = 'Сетевая ошибка';
+    status.style.color = 'var(--danger)';
+  });
+}
+</script>
+{% endblock %}

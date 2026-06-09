@@ -6,15 +6,14 @@ from pathlib import Path
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
 
-from app.services import document_parser, groq_ai, tz_chunker
+from app.template_engine import templates
+
+from app.services import ai_contract, document_parser, gigachat_ai, tz_chunker
 
 MAX_FILE_SIZE = 10 * 1024 * 1024
 
 router = APIRouter()
-TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
-templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 log = logging.getLogger(__name__)
 
 
@@ -34,10 +33,9 @@ _DEPTH_MODES = {
 
 
 def _build_system_prompt(industry: str, depth: str) -> str:
-    base = groq_ai.SYSTEM_PROMPT
     industry_add = _INDUSTRY_PROMPTS.get(industry, _INDUSTRY_PROMPTS["general"])
     depth_add = _DEPTH_MODES.get(depth, _DEPTH_MODES["standard"])["prompt_add"]
-    return f"{base}\n\n{industry_add}\n\n{depth_add}"
+    return ai_contract.build_system_prompt(industry_add=industry_add, depth_add=depth_add)
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -65,30 +63,36 @@ async def analyze(
                 raw_text = document_parser.extract_text(file.filename, blob)
         except Exception as exc:
             log.warning("Не удалось прочитать файл %s: %s", file.filename, exc)
-            error = f"Не удалось прочитать файл: {exc}"
+            error = "Не удалось прочитать файл. Попробуйте другой формат (PDF, DOCX, TXT)."
 
     if not raw_text and not error:
         error = "Загрузите файл (PDF/DOCX/TXT) или вставьте текст ТЗ."
 
     result = None
     if not error:
+        # Быстрый анализ — универсальный профиль без привязки к отрасли
+        effective_industry = "general" if depth == "quick" else industry
+        depth_cfg = _DEPTH_MODES.get(depth, _DEPTH_MODES["standard"])
+        system_prompt = _build_system_prompt(effective_industry, depth)
         try:
             # Для больших текстов используем chunking
             if len(raw_text) > tz_chunker.MAX_CHUNK_CHARS:
-                result = await tz_chunker.analyze_large_tz(raw_text)
+                result = await tz_chunker.analyze_large_tz(
+                    raw_text,
+                    system_prompt=system_prompt,
+                    max_tokens=depth_cfg["max_tokens"],
+                )
             else:
-                # Для стандартного размера — с пресетами
-                system_prompt = _build_system_prompt(industry, depth)
-                depth_cfg = _DEPTH_MODES.get(depth, _DEPTH_MODES["standard"])
-                # Временно заменяем system prompt
-                old_system = groq_ai.SYSTEM_PROMPT
-                groq_ai.SYSTEM_PROMPT = system_prompt
-                result = await groq_ai.analyze_tz(raw_text, model=depth_cfg["model"])
-                groq_ai.SYSTEM_PROMPT = old_system
+                result = await gigachat_ai.analyze_tz(
+                    raw_text,
+                    model=depth_cfg["model"],
+                    system_prompt=system_prompt,
+                    max_tokens=depth_cfg["max_tokens"],
+                )
         except Exception as exc:
             log.warning("AI analyze error: %s", exc)
-            error = f"AI-анализ недоступен: {exc}"
-            result = groq_ai.heuristic_fallback(raw_text)
+            error = "AI-анализ временно недоступен. Показан базовый разбор."
+            result = gigachat_ai.heuristic_fallback(raw_text)
 
     return templates.TemplateResponse(
         "tz_result.html",

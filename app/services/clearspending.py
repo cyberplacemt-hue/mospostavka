@@ -33,9 +33,9 @@ from app.services.text_utils import _parse_money
 
 
 
-BASE_URL = "https://zakupki.gov.ru/epz/contract/search/results.html"
+BASE_URL = "https://zakupki.gov.ru/epz/order/extendedsearch/results.html"
 
-TIMEOUT = 25.0
+TIMEOUT = 15.0
 
 CACHE_TTL = 300.0
 
@@ -63,7 +63,7 @@ _VALID_ROLES = {"supplier", "customer"}
 
 
 
-_PAGE_SIZE = 50
+_PAGE_SIZE = 20
 
 
 
@@ -129,9 +129,10 @@ async def _fetch_results_page(params: dict[str, Any]) -> str:
 
 
 
-_RE_NUMBER = re.compile(r"reestrNumber=(\d{19,20})")
+_RE_NUMBER = re.compile(r"regNumber=(\d{9,25})")
 
 _RE_PRICE = re.compile(r"([\d\s\u00a0]+(?:[.,]\d+)?)\s*(?:&nbsp;)?\s*(?:&#8381;|₽|руб)", re.IGNORECASE)
+_RE_DATE = re.compile(r"(\d{2})\.(\d{2})\.(\d{4})")
 
 
 
@@ -153,96 +154,90 @@ def _clean_text(chunk: str) -> str:
 
 def _parse_card_bs(entry: BeautifulSoup) -> dict | None:
 
-    link = entry.find("a", href=_RE_NUMBER)
-
+    link = entry.find("a", href=re.compile(r"regNumber=(\d{9,25})"))
     if not link:
-
         return None
-
-    m = _RE_NUMBER.search(link.get("href", ""))
-
+    m = re.search(r"regNumber=(\d{9,25})", link.get("href", ""))
     if not m:
-
         return None
-
     reg_number = m.group(1)
 
+    from app.services.text_utils import _clean, _parse_money
 
-
-    status = ""
-
-    status_el = entry.find(class_=re.compile(r"registry-entry__header-mid__title"))
-
-    if status_el:
-
-        status = status_el.get_text(strip=True)
-
-
-
-    text = entry.get_text(separator=" ", strip=True)
-
-
+    title = ""
+    for block in entry.find_all("div", class_="registry-entry__body-block"):
+        t = block.find("div", class_="registry-entry__body-title")
+        if t and "Объект закупки" in t.get_text():
+            v = block.find("div", class_="registry-entry__body-value")
+            if v:
+                title = _clean(v.get_text())
+    if not title:
+        body_val = entry.find("div", class_="registry-entry__body-value")
+        if body_val:
+            title = _clean(body_val.get_text())
 
     customer = ""
+    for block in entry.find_all("div", class_="registry-entry__body-block"):
+        t = block.find("div", class_="registry-entry__body-title")
+        if t and ("Организация" in t.get_text() or "Заказчик" in t.get_text()):
+            href_el = block.find("div", class_="registry-entry__body-href")
+            if href_el:
+                customer = _clean(href_el.get_text())
+            else:
+                v = block.find("div", class_="registry-entry__body-value")
+                if v:
+                    customer = _clean(v.get_text())
+    if not customer:
+        body_href = entry.find("div", class_="registry-entry__body-href")
+        if body_href:
+            customer = _clean(body_href.get_text())
 
-    cust_label = entry.find(string=re.compile(r"Заказчик"))
-
-    if cust_label:
-
-        a_tag = cust_label.find_next("a")
-
-        if a_tag:
-
-            customer = a_tag.get_text(strip=True)
-
-
-
-    subject = ""
-
-    subj_match = re.search(r"Объекты закупки\s+(.+?)(?:\s+Заключение|\s+Цена|\s+Срок|\s+Размещен|\s+Обновлен|\s+Вложения|\s+Сведения|\s+Дополнительная|\s+Реквизиты|\s+Уникальный|\s+Контракт|$)", text, re.DOTALL)
-
-    if subj_match:
-
-        subject = subj_match.group(1).strip()[:300]
-
-
+    status = ""
+    mid_title = entry.find("div", class_="registry-entry__header-mid__title")
+    if mid_title:
+        status = _clean(mid_title.get_text())
 
     price = 0.0
+    price_val = entry.find("div", class_="price-block__value")
+    if price_val:
+        price = _parse_money(price_val.get_text())
 
-    price_match = re.search(r"Цена контракта\s+([\d\s\u00a0]+(?:[.,]\d+)?)", text)
+    date_published = ""
+    deadline = ""
+    for title_el in entry.find_all("div", class_="data-block__title"):
+        txt = title_el.get_text(strip=True)
+        value_el = title_el.find_next_sibling("div", class_="data-block__value")
+        val = _clean(value_el.get_text()) if value_el else ""
+        if "Размещено" in txt and not date_published:
+            date_published = val
+        elif "Окончание" in txt and not deadline:
+            deadline = val
 
-    if price_match:
+    notice_type = ""
+    m2 = re.search(r"/notice/(\w+)/view/", link.get("href", ""))
+    if m2:
+        notice_type = m2.group(1)
 
-        price = _parse_money(price_match.group(1))
+    url = (
+        f"https://zakupki.gov.ru/epz/order/notice/{notice_type}/view/common-info.html?regNumber={reg_number}"
+        if notice_type else ""
+    )
 
-
-
-    sign_date = ""
-
-    sign_match = re.search(r"Заключение контракта\s+.*?(\d{2}\.\d{2}\.\d{4})", text)
-
-    if sign_match:
-
-        sign_date = sign_match.group(1)
-
-
+    law = ""
+    top_title = entry.find("div", class_="registry-entry__header-top__title")
+    if top_title:
+        law = _clean(top_title.get_text())
 
     return {
-
         "reg_number": reg_number,
-
         "customer": customer or "—",
-
-        "subject": subject or "—",
-
+        "subject": title or "—",
         "price": price,
-
-        "sign_date": sign_date,
-
+        "sign_date": date_published,
         "status": status,
-
-        "url": f"https://zakupki.gov.ru/epz/contract/contractCard/common-info.html?reestrNumber={reg_number}",
-
+        "deadline": deadline,
+        "law": law,
+        "url": url or f"https://zakupki.gov.ru/epz/order/notice/view/common-info.html?regNumber={reg_number}",
     }
 
 
@@ -251,24 +246,36 @@ def _parse_card_bs(entry: BeautifulSoup) -> dict | None:
 
 def _parse_total(html: str) -> int:
 
-    soup = BeautifulSoup(html, "lxml")
-
-    el = soup.find(attrs={"data-count": True})
-
-    if el:
-
+    csv_m = re.search(r"downloadCsv\([^,]*,\s*'(\d+)'", html)
+    if not csv_m:
+        csv_m = re.search(r'downloadCsv\([^,]*,\s*"(\d+)"', html)
+    if not csv_m:
+        csv_m = re.search(r"downloadCsv\([^,]*,\s*(\d+)", html)
+    if csv_m:
         try:
-
-            return int(el["data-count"])
-
+            return int(csv_m.group(1))
         except (ValueError, TypeError):
-
             pass
 
+    soup = BeautifulSoup(html, "lxml")
+    el = soup.find(attrs={"data-count": True})
+    if el:
+        try:
+            return int(el["data-count"])
+        except (ValueError, TypeError):
+            pass
+
+    pages_ul = soup.find("ul", class_="pages")
+    if pages_ul:
+        lis = pages_ul.find_all("li")
+        if lis:
+            try:
+                return int(lis[-1].get_text(strip=True)) * 50
+            except ValueError:
+                pass
+
     m = re.search(r"Найдено\s*[:\-]?\s*<[^>]+>\s*([\d\s\u00a0]+)", html)
-
     if m:
-
         return int(re.sub(r"\D", "", m.group(1)) or "0")
 
     return 0
@@ -281,7 +288,7 @@ def _parse_cards(html: str) -> list[dict]:
 
     soup = BeautifulSoup(html, "lxml")
 
-    entries = soup.find_all(class_=re.compile(r"registry-entry"))
+    entries = soup.find_all("div", class_="search-registry-entry-block")
 
     cards: list[dict] = []
 
@@ -323,18 +330,15 @@ def _parse_cards(html: str) -> list[dict]:
 
 async def contracts_by_inn(
 
-    inn: str, role: str = "supplier", limit: int = 50, max_pages: int = 3
+    inn: str, role: str = "supplier", limit: int = 20, max_pages: int = 1
 
 ) -> dict:
 
     inn = inn.strip()
-
     if not inn.isdigit() or len(inn) not in (10, 12):
-
         raise ClearSpendingError("ИНН должен содержать 10 или 12 цифр")
 
     if role not in _VALID_ROLES:
-
         raise ClearSpendingError(f"Роль должна быть одной из: {', '.join(sorted(_VALID_ROLES))}")
 
 
@@ -359,25 +363,15 @@ async def contracts_by_inn(
 
         "fz223": "on",
 
-        "fz94": "on",
-
-        "sortBy": "UPDATE_DATE",
+        "sortBy": "PUBLISH_DATE",
 
         "sortDirection": "false",
 
         "recordsPerPage": f"_{_PAGE_SIZE}",
 
-        "showLotsInfoHidden": "false",
+        "searchString": inn,
 
     }
-
-    if role == "customer":
-
-        base_params["contractInputNameCustomer"] = inn
-
-    else:
-
-        base_params["contractInputNameSupplier"] = inn
 
 
 
@@ -408,6 +402,9 @@ async def contracts_by_inn(
         except Exception as exc:
 
             raise ClearSpendingError(f"Ошибка парсинга: {exc}") from exc
+
+        if not cards and page == 1:
+            cards = _parse_cards(html)
 
         if not cards:
 
