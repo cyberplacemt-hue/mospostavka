@@ -165,7 +165,7 @@ def _ensure_default_admin(password_hash_func) -> None:
         from app.routers import auth
         conn.execute(
             "INSERT INTO users (username, password_hash, full_name, is_admin, must_change_password) VALUES (?,?,?,?,?)",
-            ("admin", password_hash_func("ip9wwaa"), "Администратор", 1, 0),
+            ("admin", password_hash_func("admin"), "Администратор", 1, 1),
         )
         conn.commit()
     finally:
